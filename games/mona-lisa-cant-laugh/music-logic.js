@@ -1,9 +1,13 @@
-// Pure music scheduling logic for 《蒙娜麗莎不能笑》 v0.13.0, shared by
+// Pure music scheduling logic for 《蒙娜麗莎不能笑》 v0.13.2, shared by
 // the game page and Node unit tests.
 // v0.13.0: expression-accent squeaks now shout 沐禧's 「蛤？！」
 // (Yi-hen: 「直笛破音的頓點都用這個語音喊：『蛤』」). Cue notes
 // carry ha=true plus per-hit haRate/haVel variation; random
 // overblows mostly stay recorder squeaks with an occasional 蛤.
+// v0.13.2: Yi-hen: 「蛤加在破音頓點結束 要在大聲一點 語氣傻眼」
+// plus 「不用什麼啦 只要蛤就好」 -- the shout now lands AFTER the
+// squeak note ends (haT = note end + a beat), louder, exasperated
+// single 「蛤？！」 sample, narrower rate variation.
 //
 // Beethoven's Für Elise (public domain) for the full 60 seconds.
 // v0.10.0: recorder is the shipped voice again (Yi-hen on the
@@ -99,14 +103,18 @@
     return kinds[kinds.length - 1][0];
   }
 
-  /* v0.13.0 「蛤」 hit: slight playback-rate and volume variation
-     per shout so repeats never sound copy-pasted. haVel is the
-     sample gain (before the master compressor); capped so the
-     shout punches without hurting. */
+  /* 「蛤」 hit: slight playback-rate and volume variation per
+     shout so repeats never sound copy-pasted. haVel is the sample
+     gain (before the master compressor). v0.13.2: louder than
+     v0.13.0 (0.95-1.25 vs 0.55-0.80) and the rate range narrows
+     (0.95-1.08) so the exasperated tone stays intact; the master
+     compressor still caps peaks. haT (when to shout) is stamped
+     after the continuity pass: squeak end + HA_GAP. */
+  var HA_GAP = 0.04;
   function markHa(note, rng) {
     note.ha = true;
-    note.haRate = 0.9 + rng() * 0.25;       // 0.90-1.15
-    note.haVel = 0.55 + rng() * 0.25;       // 0.55-0.80
+    note.haRate = 0.95 + rng() * 0.13;      // 0.95-1.08
+    note.haVel = 0.95 + rng() * 0.3;        // 0.95-1.25
     return note;
   }
 
@@ -279,6 +287,11 @@
     var last = notes[notes.length - 1];
     if (last.t + last.dur < GAME_SECONDS + 0.05)
       last.dur = GAME_SECONDS + 0.05 - last.t;
+    /* v0.13.2: stamp haT after final durations are known -- the
+       「蛤」 reacts after the squeak finishes, never stacked on it. */
+    notes.forEach(function (n) {
+      if (n.ha) n.haT = n.t + n.dur + HA_GAP;
+    });
     return { notes: notes };
   }
 
@@ -308,6 +321,6 @@
     EXAGGERATED: EXAGGERATED,
     defaultExpressionCues: defaultExpressionCues,
     segmentAt: segmentAt, tempoAt: tempoAt, phaseAt: phaseAt,
-    markHa: markHa, schedule: schedule, sting: sting
+    HA_GAP: HA_GAP, markHa: markHa, schedule: schedule, sting: sting
   };
 });

@@ -593,6 +593,9 @@ function render(now) {
    that multiply as the tempo runs away. Scheduling/mistake logic is
    pure and unit-tested in music-logic.js; this block only renders.
    v0.13.0: accent squeaks shout 沐禧's embedded 「蛤？！」 sample.
+   v0.13.2: the shout lands after the squeak ends, louder,
+   exasperated single 「蛤？！」 (Yi-hen: 「蛤加在破音頓點結束
+   要在大聲一點 語氣傻眼」「不用什麼啦 只要蛤就好」).
    No on/off switch: pressing start (or entering the
    showcase) is the user gesture that unlocks AudioContext, playback
    auto-starts with the game, and the first touch retries if the
@@ -601,9 +604,9 @@ const Music = (() => {
   let ctx = null, master = null, nodes = [], playing = false;
   let pendingStart = false, fallbackArmed = false;
   let plan = null, planIdx = 0, baseT = 0;
-  /* v0.13.0: 沐禧「蛤？！」 sample (assets/ha-voice.js, base64).
-     Decoded once when the context is created; accent-point
-     squeaks shout it over a ducked recorder note. */
+  /* 沐禧「蛤？！」 sample (assets/ha-voice.js, base64). Decoded
+     once when the context is created; v0.13.2 the shout reacts
+     after the accent squeak ends (ev.haT), at full volume. */
   let haBuffer = null, haDecoding = false;
   function decodeHa() {
     if (!ctx || haBuffer || haDecoding || !window.HA_VOICE_DATA) return;
@@ -624,9 +627,9 @@ const Music = (() => {
     src.buffer = haBuffer;
     src.playbackRate.value = ev.haRate || 1;
     const g = ctx.createGain();
-    g.gain.value = Math.min(0.85, ev.haVel || 0.65);
+    g.gain.value = Math.min(1.3, ev.haVel || 1.1);
     src.connect(g); g.connect(master);
-    src.start(T + ev.t);
+    src.start(T + (ev.haT != null ? ev.haT : ev.t));
     nodes.push(src);
   }
   function ensure() {
@@ -666,9 +669,8 @@ const Music = (() => {
   function note(ev, T) {
     const V = MUSIC_VOICE === "tenor" ? TenorVoice : RecorderVoice;
     if (ev.ha && MUSIC_VOICE === "recorder") {
-      // 蛤 is the punchline; the squeak ducks underneath it.
+      // Squeak bursts first at full volume; 蛤 reacts after it ends.
       playHa(ev, T);
-      ev = Object.assign({}, ev, { vel: ev.vel * 0.35 });
     }
     nodes.push(...V.renderNote(ctx, master, ev, T, Math.random));
   }
