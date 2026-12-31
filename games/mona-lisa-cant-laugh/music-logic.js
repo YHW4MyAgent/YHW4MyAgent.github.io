@@ -1,12 +1,10 @@
-// Pure music scheduling logic for 《蒙娜麗莎不能笑》 v0.9.0, shared by
+// Pure music scheduling logic for 《蒙娜麗莎不能笑》 v0.10.0, shared by
 // the game page and Node unit tests.
 //
 // Beethoven's Für Elise (public domain) for the full 60 seconds.
-// v0.9.0 trial: a tenor singing "la la la" (Yi-hen: recorder did
-// not make him laugh; human cracks/laughing may). Recorder logic
-// kept behind opts.voice="recorder" so Yi-hen can compare/switch
-// back. Tenor mistakes: falsetto cracks, sliding pitch, laughing
-// bursts choking the melody in the chaos segment, stutter la-la.
+// v0.10.0: recorder is the shipped voice again (Yi-hen on the
+// v0.9.0 tenor trial: "不像 還是直笛好了"). Tenor logic kept
+// behind opts.voice="tenor" but no longer the default.
 // Yi-hen's
 // v0.8.0 four-segment arrangement:
 //   0-15s  normal tempo, occasional squeaks, a little out of tune
@@ -104,7 +102,7 @@
      gap over MAX_GAP, every 1s window has a note sounding. */
   function schedule(rng, expressionCues, opts) {
     rng = rng || Math.random;
-    var voice = (opts && opts.voice) || "tenor";
+    var voice = (opts && opts.voice) || "recorder";
     var notes = [];
     var t = 0, prevMidi = null, lastPitchT = -Infinity, lastLaughT = -Infinity;
     while (t < GAME_SECONDS) {
@@ -267,7 +265,7 @@
   /* Lose/win stings in the same recorder voice. */
   function sting(kind, rng, opts) {
     rng = rng || Math.random;
-    var voice = (opts && opts.voice) || "tenor";
+    var voice = (opts && opts.voice) || "recorder";
     var seq = kind === "lose"
       ? [[76,0,.2],[75,.22,.2],[71,.44,.3],[69,.78,.55]]
       : [[69,0,.15],[71,.16,.15],[72,.32,.15],[76,.48,.22],[81,.72,.7]];

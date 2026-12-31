@@ -53,7 +53,38 @@ assert.strictEqual(S.timelineAt(59.9).expr, "steady");
 assert.strictEqual(S.timelineAt(59.9).phase, "finale");
 console.log("timeline tests passed");
 
-// v0.9.0 tenor trial music (recorder switchable): four 15s segments -- normal /
+// v0.10.0 super close-ups: six brief punches on exaggerated
+// expression switches in advanced/fast sections only.
+assert.strictEqual(S.CLOSEUPS.length, 6);
+for (const c of S.CLOSEUPS) {
+  assert.ok(c.dur >= 0.8 && c.dur <= 1.5, "closeup duration restrained");
+  assert.ok(c.start >= 23 && c.start + c.dur < 57, "closeup in advanced/fast only");
+  const mid = c.start + c.dur / 2;
+  assert.strictEqual(S.timelineAt(mid).phase, "advanced");
+  assert.ok(["eyeroll","sour","zoom","mosaic"].includes(S.timelineAt(c.start + 0.01).expr),
+    "closeup aligned with exaggerated switch at " + c.start);
+  assert.ok(S.closeupAt(mid) > 0.95, "closeup peaks mid-window");
+  assert.strictEqual(S.closeupAt(c.start - 0.01), 0, "closeup off before window");
+  assert.strictEqual(S.closeupAt(c.start + c.dur + 0.01), 0, "closeup off after window");
+}
+for (const t of [0, 2.9, 10, 22.9, 57, 59.9]) {
+  assert.strictEqual(S.timelineAt(t).closeup, 0, "no closeup at " + t);
+  assert.strictEqual(S.timelineAt(t).filter, null, "no filter at " + t);
+}
+// Photo-filter warps rotate: every close-up a different filter.
+assert.deepStrictEqual(S.CLOSEUPS.map(c => c.filter),
+  ["eyes", "squeeze", "stretch", "mouth", "nose", "squash"]);
+for (const c of S.CLOSEUPS)
+  assert.strictEqual(S.timelineAt(c.start + c.dur / 2).filter, c.filter);
+{
+  // Total close-up time stays a punchline, not the whole game.
+  let total = 0;
+  for (let t = 0; t < 60; t += 0.01) if (S.closeupAt(t) > 0.5) total += 0.01;
+  assert.ok(total > 3 && total < 8, "closeup screen time restrained: " + total.toFixed(2));
+  console.log("closeup tests passed (peak screen time:", total.toFixed(2) + "s)");
+}
+
+// v0.10.0 recorder music (tenor logic kept switchable): four 15s segments -- normal /
 // nervous rushing / laughing chaos / slow stutter -- full 60s.
 // Seeded RNG, 300 simulated minutes, rates in design range.
 const M = require("../games/mona-lisa-cant-laugh/music-logic.js");
@@ -124,10 +155,8 @@ for (let run = 0; run < 300; run++) {
       kinds[n.kind] = (kinds[n.kind] || 0) + 1;
       if (n.kind === "pitch")
         assert.ok(Math.abs(n.cents) >= 40 && Math.abs(n.cents) <= 110);
-      if (n.kind === "falsetto" || n.kind === "laugh") {
-        assert.ok(n.t < 45, "no cracks/laughs in stutter segment");
-        if (n.kind === "laugh")
-          assert.strictEqual(n.phase, "chaos", "laugh bursts only in chaos");
+      if (n.kind === "overblow") {
+        assert.ok(n.t < 45, "no squeaks in stutter segment");
         if (n.cueExpr) {
           cueOverblows++;
           assert.ok(M.EXAGGERATED.includes(n.cueExpr));
@@ -151,9 +180,9 @@ assert.ok(rate("normal") < rate("nervous") &&
 assert.ok(rate("stutter") < rate("chaos"), "stutter calms below chaos");
 assert.ok(rate("normal") > 0.04 && rate("chaos") > 0.28, "rates audible");
 assert.ok(kinds.wrong > 0 && kinds.repeat > 0, "chaos wrong/repeat notes");
-assert.ok(kinds.falsetto > 0 && kinds.laugh > 0, "tenor cracks + laugh bursts");
-assert.ok(!kinds.overblow, "no recorder squeaks in tenor voice");
-assert.ok(cueOverblows / 300 >= 1.5, "cue cracks present: " + (cueOverblows/300).toFixed(2));
+assert.ok(kinds.overblow > 0, "recorder squeaks present (default voice)");
+assert.ok(!kinds.falsetto && !kinds.laugh, "no tenor kinds in recorder voice");
+assert.ok(cueOverblows / 300 >= 1.5, "cue squeaks present: " + (cueOverblows/300).toFixed(2));
 // Mean step: normal > nervous > chaos (speeding up), stutter slowest.
 const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
 assert.ok(mean(segSteps.normal) > mean(segSteps.nervous) &&
@@ -162,18 +191,21 @@ assert.ok(mean(segSteps.stutter) > mean(segSteps.normal), "stutter is slow");
 console.log("music-logic tests passed (mistake rates:",
   ["normal","nervous","chaos","stutter"].map(p => p + "=" + rate(p).toFixed(3)).join(" "),
   "| kinds:", JSON.stringify(kinds),
-  "| cue cracks/run:", (cueOverblows / 300).toFixed(2),
+  "| cue squeaks/run:", (cueOverblows / 300).toFixed(2),
   "| stutters/run:", (stutterTotal / 300).toFixed(1),
   "| worst silent gap:", worstGap.toFixed(3) + "s",
   "| worst coverage:", worstCoverage.toFixed(3),
   "| min end:", minEnd.toFixed(2) + "s",
   "| maxVel:", maxVel.toFixed(2) + ")");
-// Recorder voice still switchable (v0.9.0 trial keeps both).
+// Tenor voice still switchable (v0.10.0 keeps both, recorder default).
 {
-  const rec = M.schedule(mulberry32(42), null, { voice: "recorder" }).notes;
-  assert.ok(rec.some(n => n.kind === "overblow"), "recorder squeaks kept");
-  assert.ok(!rec.some(n => n.kind === "falsetto" || n.kind === "laugh"),
-    "no tenor kinds in recorder voice");
+  const ten = M.schedule(mulberry32(42), null, { voice: "tenor" }).notes;
+  assert.ok(ten.some(n => n.kind === "falsetto" || n.kind === "laugh"),
+    "tenor cracks/laughs kept behind switch");
+  assert.ok(!ten.some(n => n.kind === "overblow"),
+    "no recorder squeaks in tenor voice");
+  const def = M.schedule(mulberry32(42)).notes;
+  assert.ok(def.some(n => n.kind === "overblow"), "default voice is recorder");
 }
 // Stings stay in voice and inside caps.
 for (const kind of ["lose", "win"]) {

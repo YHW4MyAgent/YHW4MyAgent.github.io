@@ -1,5 +1,5 @@
 "use strict";
-/* 蒙娜麗莎不能笑 — 一分鐘挑戰 v0.9.0
+/* 蒙娜麗莎不能笑 — 一分鐘挑戰 v0.10.0
    相機畫面只在本裝置運算，不上傳、不錄影、不存照片。 */
 const $ = (id) => document.getElementById(id);
 const canvas = $("stage"), ctx = canvas.getContext("2d");
@@ -60,7 +60,7 @@ const EXPRESSIONS = {
      out and shifted to one side, chin tucked -- whole face bunched up. */
   mosaic:     { label: "馬賽克臉", p: { mosaic: 1, browFurrow: 1, noseScrunch: 1, pout: 1, cheek: 0.8, squint: 0.6 } }
 };
-const PARAM_KEYS = ["browOne","browRaise","browFurrow","squint","eyeWide","mouthOpen","pout","cheek","suppress","zoom","noseScrunch","grin","tilt","anger","laugh","sad","fear","asym","eyeRoll","kiss","sour","steady","smug","mosaic"];
+const PARAM_KEYS = ["browOne","browRaise","browFurrow","squint","eyeWide","mouthOpen","pout","cheek","suppress","zoom","closeup","filterEyes","filterMouth","filterNose","filterSqueeze","filterStretch","filterSquash","noseScrunch","grin","tilt","anger","laugh","sad","fear","asym","eyeRoll","kiss","sour","steady","smug","mosaic"];
 
 const state = {
   mode: "idle",            // idle | show | camera
@@ -86,7 +86,22 @@ function setExpression(name) {
    face finale. A caught-you reaction may briefly interrupt. */
 function driveTimeline(elapsed, now) {
   if (now < state.caughtUntil) return;
-  setExpression(SmileLogic.timelineAt(elapsed).expr);
+  const tl = SmileLogic.timelineAt(elapsed);
+  setExpression(tl.expr);
+  // Super close-up envelope + photo-filter warp are choreography, not
+  // expression params: set them after setExpression (which resets
+  // expression-owned params). Filter strength follows the envelope.
+  state.target.closeup = tl.closeup || 0;
+  for (const [name, key] of Object.entries(FILTER_KEYS))
+    state.target[key] = tl.filter === name ? (tl.closeup || 0) : 0;
+}
+const FILTER_KEYS = {
+  eyes: "filterEyes", mouth: "filterMouth", nose: "filterNose",
+  squeeze: "filterSqueeze", stretch: "filterStretch", squash: "filterSquash"
+};
+function clearCloseup() {
+  state.target.closeup = 0;
+  Object.values(FILTER_KEYS).forEach(k => { state.target[k] = 0; });
 }
 
 /* ---------- drawing: continuous mesh warp of the painting ----------
@@ -168,9 +183,22 @@ function buildControls(p, blink, now) {
   add(LM.mouth.x, 0.700, 70, 0, 36 * open - 4 * p.anger);
   add(0.420, 0.680, 56, 0, 19 * open);
   add(0.580, 0.680, 56, 0, 19 * open);
-  return { controls: c, open };
+  /* Photo-app filter warps (v0.10.0 close-ups): magnifiers push mesh
+     vertices away from (or toward) a centre, stretching the painting
+     texture there -- big eyes/mouth/nose, features bunched to the
+     centre, face stretched long or squashed wide. [x,y,radiusPx,sx,sy] */
+  const mag = [];
+  const magnify = (x, y, r, sx, sy) => { if (sx || sy) mag.push([x, y, r, sx, sy]); };
+  magnify(LM.eyeL.x, LM.eyeL.y, 58, p.filterEyes * 0.55, p.filterEyes * 0.55);
+  magnify(LM.eyeR.x, LM.eyeR.y, 58, p.filterEyes * 0.55, p.filterEyes * 0.55);
+  magnify(LM.mouth.x, LM.mouth.y, 70, p.filterMouth * 0.95, p.filterMouth * 0.95);
+  magnify(LM.nose.x, 0.535, 48, p.filterNose * 0.8, p.filterNose * 0.8);
+  magnify(0.505, 0.505, 260, -p.filterSqueeze * 0.17, -p.filterSqueeze * 0.17);
+  magnify(0.505, 0.505, 300, -p.filterStretch * 0.08, p.filterStretch * 0.33);
+  magnify(0.505, 0.505, 300, p.filterSquash * 0.15, -p.filterSquash * 0.21);
+  return { controls: c, open, mag };
 }
-function displace(x, y, controls) {
+function displace(x, y, controls, mag) {
   let dx = 0, dy = 0;
   const px = x * W, py = y * H;
   for (let i = 0; i < controls.length; i++) {
@@ -179,6 +207,13 @@ function displace(x, y, controls) {
     const r = c[2];
     const w = Math.exp(-(ddx * ddx + ddy * ddy) / (2 * r * r));
     if (w > 0.003) { dx += c[3] * w; dy += c[4] * w; }
+  }
+  if (mag) for (let i = 0; i < mag.length; i++) {
+    const m = mag[i];
+    const ddx = px - m[0] * W, ddy = py - m[1] * H;
+    const r = m[2];
+    const w = Math.exp(-(ddx * ddx + ddy * ddy) / (2 * r * r));
+    if (w > 0.003) { dx += ddx * m[3] * w; dy += ddy * m[4] * w; }
   }
   return [px + dx, py + dy];
 }
@@ -202,12 +237,12 @@ function tri(s0, s1, s2, d0, d1, d2) {
   ctx.restore();
 }
 function drawWarped(p, blink, now) {
-  const { controls, open } = buildControls(p, blink, now);
+  const { controls, open, mag } = buildControls(p, blink, now);
   const nx = GRID_X.length, ny = GRID_Y.length;
   const dst = new Array(nx * ny);
   for (let j = 0; j < ny; j++)
     for (let i = 0; i < nx; i++)
-      dst[j * nx + i] = displace(GRID_X[i], GRID_Y[j], controls);
+      dst[j * nx + i] = displace(GRID_X[i], GRID_Y[j], controls, mag);
   const src = (i, j) => [GRID_X[i] * W, GRID_Y[j] * H];
   // Base first; only triangles that actually moved are redrawn warped.
   // Displacement falls off smoothly to zero, so skipped triangles are
@@ -236,7 +271,12 @@ function render(now) {
   // Frame-rate independent easing toward expression targets + gaze.
   const ease = 1 - Math.exp(-dt * 7), gazeEase = 1 - Math.exp(-dt * 9);
   PARAM_KEYS.forEach(k => {
-    const e = k === "zoom" ? 1 - Math.exp(-dt * 3.2) : ease;
+    // Close-up punches in fast and releases a touch slower; the
+    // timeline envelope already smooths both ends.
+    const rate = k === "zoom" ? 3.2
+      : (k === "closeup" || k.startsWith("filter")) ? (state.target[k] > state.params[k] ? 11 : 6)
+      : 7;
+    const e = 1 - Math.exp(-dt * rate);
     state.params[k] += (state.target[k] - state.params[k]) * e;
   });
   const gazeDamp = 1 - state.params.steady * 0.75;
@@ -245,12 +285,20 @@ function render(now) {
   const p = state.params;
   ctx.fillStyle = "#241b12"; ctx.fillRect(0, 0, W, H);
   if (!imgReady || !baseReady) { tick(now); return; }
-  const zoom = 1 + p.zoom + state.proximity * 0.16;
+  /* Super close-up (v0.10.0): scale ~2.3x around the eyes-to-mouth
+     midpoint so her face fills the frame. It supersedes (rather than
+     stacks with) the ordinary zoom expression. Smooth scaling keeps
+     the limited-resolution painting readable. */
+  const zoom = 1 + Math.max(p.zoom, p.closeup * 1.3) + state.proximity * 0.16;
+  const focalX = W * (0.5 + p.closeup * 0.005);
+  const focalY = H * (0.44 + p.closeup * 0.065);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
   ctx.save();
-  ctx.translate(W / 2 + state.gazeX * 7, H * 0.44);
+  ctx.translate(focalX + state.gazeX * 7, focalY);
   ctx.rotate(p.tilt + state.gazeX * 0.018);
   ctx.scale(zoom, zoom);
-  ctx.translate(-W / 2, -H * 0.44);
+  ctx.translate(-focalX, -focalY);
   // Blink: 230ms, fast close / slower open, never a hard pop.
   let blink = 0;
   if (now < state.blinkUntil) {
@@ -282,7 +330,7 @@ function render(now) {
 }
 
 
-/* ---------- Für Elise sung "la la la" by a tenor (v0.9.0 trial) ----------
+/* ---------- Für Elise on a kid's recorder (v0.10.0) ----------
    Yi-hen: the synthesised piano sounded muffled (that was the stacked
    lowpass + generated reverb + octave doubling, not the camera or the
    network), so the whole minute is now one kid blowing a recorder --
@@ -329,10 +377,10 @@ const Music = (() => {
     window.addEventListener("pointerdown", retry, { once: true });
     window.addEventListener("touchend", retry, { once: true });
   }
-  /* v0.9.0 trial voice: tenor formant synthesis (tenor-voice.js).
-     Recorder kept switchable: set MUSIC_VOICE to "recorder" to
-     compare / switch back without deleting either voice. */
-  const MUSIC_VOICE = "tenor";
+  /* v0.10.0: back to recorder (Yi-hen on the v0.9.0 tenor trial:
+     "不像 還是直笛好了"). Tenor logic kept, switchable via
+     MUSIC_VOICE = "tenor", but recorder is the shipped voice. */
+  const MUSIC_VOICE = "recorder";
   function note(ev, T) {
     const V = MUSIC_VOICE === "tenor" ? TenorVoice : RecorderVoice;
     nodes.push(...V.renderNote(ctx, master, ev, T, Math.random));
@@ -434,7 +482,7 @@ function tick(now) {
   timerEl.textContent = "剩 " + Math.ceil(remain) + " 秒";
   if (state.elapsed >= SmileLogic.GAME_SECONDS) { gameWin(); return; }
   if (state.smile > SmileLogic.THRESHOLD && now > state.caughtUntil) {
-    state.caughtUntil = now + 1200; setExpression("caught");
+    state.caughtUntil = now + 1200; setExpression("caught"); state.target.closeup = 0;
   } else {
     driveTimeline(state.elapsed, now);
   }
@@ -444,7 +492,7 @@ function tick(now) {
 }
 function gameOver() {
   state.phase = "over";
-  setExpression("smug"); // settle on the smug face behind the result overlay
+  setExpression("smug"); clearCloseup(); // settle on the smug face behind the result overlay
   state.gazeTX = -0.35; state.gazeTY = 0.7; Music.sting("lose");
   overlayTitle.textContent = "你笑了！";
   overlayText.textContent = `你撐了 ${state.elapsed.toFixed(1)} 秒。蒙娜麗莎表示：下次再來。`;
@@ -453,7 +501,7 @@ function gameOver() {
 }
 function gameWin() {
   state.phase = "over";
-  setExpression("steady"); Music.sting("win");
+  setExpression("steady"); clearCloseup(); Music.sting("win");
   overlayTitle.textContent = "撐滿一分鐘！";
   overlayText.textContent = "你贏了。五百年來第一次有人面對她的顏藝全身而退。";
   $("startBtn").textContent = "再挑戰一次";
@@ -569,5 +617,11 @@ if (qs.has("show")) {
     state.blinkAt = performance.now() + 1e9;
     const mix = qs.has("mix") ? Math.min(1, Math.max(0, parseFloat(qs.get("mix")) || 0)) : 1;
     PARAM_KEYS.forEach(k => { state.params[k] = state.target[k] * mix; });
+    if (qs.has("closeup")) {
+      const c = Math.min(1, Math.max(0, parseFloat(qs.get("closeup")) || 0));
+      state.target.closeup = c; state.params.closeup = c;
+    }
+    const filterKey = FILTER_KEYS[qs.get("filter")];
+    if (filterKey) { state.target[filterKey] = 1; state.params[filterKey] = 1; }
   }
 }
