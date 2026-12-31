@@ -56,7 +56,7 @@
     return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
   }
 
-  // One-minute choreography (v0.3.0): dead-serious stare, basic
+  // One-minute choreography (v0.5.0): dead-serious stare, basic
   // joy/anger/sorrow/fear, advanced faces at a quickening pace, then a
   // steady face to close. Pure function of elapsed seconds so the whole
   // timeline is unit-testable.
@@ -69,7 +69,7 @@
     if (s < 3) return { expr: "serious", phase: "intro" };
     if (s < 23) return { expr: BASIC[Math.floor((s - 3) / 2.5) % BASIC.length], phase: "basic" };
     if (s < 39) return { expr: ADVANCED_SLOW[Math.floor((s - 23) / 2) % ADVANCED_SLOW.length], phase: "advanced" };
-    if (s < 55) return { expr: ADVANCED_FAST[Math.floor((s - 39) / 1.6) % ADVANCED_FAST.length], phase: "advanced" };
+    if (s < 57) return { expr: ADVANCED_FAST[Math.floor((s - 39) / 1.6) % ADVANCED_FAST.length], phase: "advanced" };
     return { expr: "steady", phase: "finale" };
   }
 
