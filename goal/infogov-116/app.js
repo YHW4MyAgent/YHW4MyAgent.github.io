@@ -82,7 +82,7 @@ function syncPodcastDock(snap) {
     return;
   }
   dock.classList.remove('hidden');
-  document.getElementById('podTitle').textContent = `🎧 ${snap.title}${snap.usingMp3 ? ' [STUDIO ASMR]' : ''}`;
+  document.getElementById('podTitle').textContent = `🎧 ${snap.title}${snap.usingMp3 ? ' [STUDIO AUDIO]' : ''}`;
   document.getElementById('podLine').textContent = snap.currentLine || snap.subtitle;
   document.getElementById('podProgress').style.width = `${snap.progressPct}%`;
   document.getElementById('podPlayPause').textContent = snap.status === 'playing' ? '⏸ 暫停' : '▶ 繼續';
@@ -906,13 +906,16 @@ function renderEssays() {
   const panel = document.getElementById('tab-essays');
   const filtered = activeEssaySubject === 'all'
     ? PAST_ESSAYS
-    : PAST_ESSAYS.filter((e) => e.subject === activeEssaySubject);
+    : activeEssaySubject === 'mock'
+      ? PAST_ESSAYS.filter((e) => e.isMock)
+      : PAST_ESSAYS.filter((e) => e.subject === activeEssaySubject);
+  const mockCount = PAST_ESSAYS.filter((e) => e.isMock).length;
 
   panel.innerHTML = `
     <div class="section-header">
       <div>
-        <h2>✍️ 考選部歷屆真題 ＆ 高分申論擬答</h2>
-        <p>收錄 113、114 年高普考最新真實試題！支援「只背得分關鍵字」、「遮蔽擬答自測」與「線上擬答草稿區」。</p>
+        <h2>✍️ 歷屆真題 ＆ 116 命題老師模擬申論</h2>
+        <p>收錄 113、114 年考選部真題＋依講義揣測命題老師思維的高擬真模擬題！支援遮蔽擬答自測與草稿自動儲存。</p>
       </div>
     </div>
 
@@ -927,7 +930,8 @@ function renderEssays() {
     </div>
 
     <div class="filter-bar">
-      <button class="pill-btn ${activeEssaySubject === 'all' ? 'active' : ''}" data-esubj="all">全部科目 (${PAST_ESSAYS.length})</button>
+      <button class="pill-btn ${activeEssaySubject === 'all' ? 'active' : ''}" data-esubj="all">全部 (${PAST_ESSAYS.length})</button>
+      <button class="pill-btn ${activeEssaySubject === 'mock' ? 'active' : ''}" data-esubj="mock">🎯 116 命題模擬 (${mockCount})</button>
       ${['ds', 'netsec', 'db', 'mis', 'prog'].map((id) => {
         const s = SUBJECTS.find((x) => x.id === id);
         return `<button class="pill-btn ${activeEssaySubject === id ? 'active' : ''}" data-esubj="${id}">${s.name}</button>`;

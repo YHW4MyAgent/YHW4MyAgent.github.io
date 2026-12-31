@@ -98,7 +98,7 @@ function syncPodcastDock(snap) {
   if (!dock) return;
   if (snap.status === 'idle') { dock.classList.add('hidden'); return; }
   dock.classList.remove('hidden');
-  document.getElementById('podTitle').textContent = `🎧 ${snap.title}${snap.usingMp3 ? ' [STUDIO ASMR]' : ''}`;
+  document.getElementById('podTitle').textContent = `🎧 ${snap.title}${snap.usingMp3 ? ' [STUDIO AUDIO]' : ''}`;
   document.getElementById('podLine').textContent = snap.currentLine || snap.subtitle;
   document.getElementById('podProgress').style.width = `${snap.progressPct}%`;
   document.getElementById('podPlayPause').textContent = snap.status === 'playing' ? '⏸ 暫停' : '▶ 繼續';
@@ -290,7 +290,7 @@ function renderDashboard() {
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
           <button class="btn" id="quickQuizBtn">⚡ 刷郵政三法／金融科技</button>
           <button class="btn amber" id="quickAIBtn">🤖 金融 AI 資安押題</button>
-          <button class="btn secondary" id="quickPodBtn">🎧 聽本週 ASMR 複習</button>
+          <button class="btn secondary" id="quickPodBtn">🎧 聽本週語音複習</button>
         </div>
       </div>
       <div class="hero-canvas-wrap">
@@ -583,13 +583,16 @@ function renderShortEssayWorkshop() {
 // ==================== 4. Essays ====================
 function renderEssays() {
   const panel = document.getElementById('tab-essays');
-  const filtered = activeEssaySubject === 'all' ? PAST_ESSAYS : PAST_ESSAYS.filter((e) => e.subject === activeEssaySubject);
+  const filtered = activeEssaySubject === 'all' ? PAST_ESSAYS
+    : activeEssaySubject === 'mock' ? PAST_ESSAYS.filter((e) => e.isMock)
+    : PAST_ESSAYS.filter((e) => e.subject === activeEssaySubject);
+  const mockCount = PAST_ESSAYS.filter((e) => e.isMock).length;
 
   panel.innerHTML = `
     <div class="section-header">
       <div>
-        <h2>✍️ 專業雙科非選擇申論 ＆ 經典擬答</h2>
-        <p>中華郵政專業職(一)專業科目全為非選擇題！支援遮蔽答案自測與線上草稿自動儲存。</p>
+        <h2>✍️ 專業雙科非選申論 ＆ 2027 命題模擬題</h2>
+        <p>收錄郵局專業職(一)高頻非選題＋依講義揣測命題老師思維的實務模擬題！支援遮蔽答案自測與草稿自動儲存。</p>
       </div>
     </div>
     <div class="card" style="margin-bottom:18px;border-left:4px solid var(--accent);">
@@ -597,8 +600,10 @@ function renderEssays() {
     </div>
     <div class="filter-bar">
       <button class="pill-btn ${activeEssaySubject === 'all' ? 'active' : ''}" data-esubj="all">全部 (${PAST_ESSAYS.length})</button>
+      <button class="pill-btn ${activeEssaySubject === 'mock' ? 'active' : ''}" data-esubj="mock">🎯 2027 命題模擬 (${mockCount})</button>
       <button class="pill-btn ${activeEssaySubject === 'syssec' ? 'active' : ''}" data-esubj="syssec">資訊系統安全管理概要</button>
       <button class="pill-btn ${activeEssaySubject === 'netsec' ? 'active' : ''}" data-esubj="netsec">通訊與網路安全概要</button>
+      <button class="pill-btn ${activeEssaySubject === 'interview' ? 'active' : ''}" data-esubj="interview">口試情境應變</button>
     </div>
     ${filtered.map((e) => `
       <article class="essay-card" id="ecard-${e.id}">

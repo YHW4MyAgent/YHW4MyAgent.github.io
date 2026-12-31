@@ -1,4 +1,4 @@
-// Taiwanese Soft-ASMR Podcast Engine:
+// Taiwanese Natural Voice Podcast Engine:
 // 1) Auto-detects studio MP3 at ./audio/<id>.mp3 if present
 // 2) Falls back to tuned Web Speech API (female zh-TW voice, sweet mid-high pitch, natural breathing pauses)
 // 3) Optional Web Audio ultra-subtle close-mic room-tone ambience
@@ -12,7 +12,7 @@ export class PodcastEngine {
     this.chunkIdx = 0;
     this.title = '';
     this.subtitle = '';
-    this.rate = 0.88; // ASMR relaxed default
+    this.rate = 0.88; // relaxed natural default
     this.pitch = 1.12; // sweet mid-high tone
     this.status = 'idle'; // idle | playing | paused
     this.voice = null;

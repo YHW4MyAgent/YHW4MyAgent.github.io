@@ -3,4 +3,4 @@
 - **報名期間**：2027/01/20 ～ 2027/02/02
 - **第一試（筆試）**：2027/03/21
 - **本機啟動**：`python3 -m http.server 8766` → 開啟 `http://localhost:8766`
-- **GitHub Pages**：純靜態專案，直接推上 GitHub 開啟 Pages 即可在手機通勤刷題與聽 ASMR 語音複習！
+- **GitHub Pages**：純靜態專案，直接推上 GitHub 開啟 Pages 即可在手機通勤刷題與聽語音複習！

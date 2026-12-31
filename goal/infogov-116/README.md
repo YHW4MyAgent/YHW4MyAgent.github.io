@@ -4,7 +4,6 @@
 
 ## 快速啟動（本機）
 ```bash
-cd /Users/yhw/.gemini/antigravity/scratch/civil-service-info-prep
 python3 -m http.server 8765
 ```
 接著用瀏覽器開啟 `http://localhost:8765` 即可使用！
