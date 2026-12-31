@@ -190,7 +190,8 @@ assert.ok(kinds.overblow > 0, "recorder squeaks present (default voice)");
 assert.ok(!kinds.falsetto && !kinds.laugh, "no tenor kinds in recorder voice");
 assert.ok(cueOverblows / 300 >= 1.5, "cue squeaks present: " + (cueOverblows/300).toFixed(2));
 // v0.13.0: every accent-point squeak shouts 「蛤」; random squeaks
-// only occasionally do. Rate/volume variation stays in design range.
+// only occasionally do. v0.13.2: the shout lands after the squeak
+// ends (haT = t + dur + HA_GAP), louder, narrower rate range.
 {
   let cueHa = 0, cueTotal = 0, randHa = 0, randTotal = 0, haPerRun = [];
   for (let run = 0; run < 300; run++) {
@@ -200,8 +201,10 @@ assert.ok(cueOverblows / 300 >= 1.5, "cue squeaks present: " + (cueOverblows/300
       if (n.ha) {
         runHa++;
         assert.strictEqual(n.kind, "overblow", "ha only on squeaks");
-        assert.ok(n.haRate >= 0.9 && n.haRate <= 1.15, "ha rate range");
-        assert.ok(n.haVel >= 0.55 && n.haVel <= 0.8, "ha volume capped");
+        assert.ok(n.haRate >= 0.95 && n.haRate <= 1.08, "ha rate range");
+        assert.ok(n.haVel >= 0.95 && n.haVel <= 1.25, "ha louder range");
+        assert.ok(Math.abs(n.haT - (n.t + n.dur + M.HA_GAP)) < 1e-9,
+          "ha after squeak ends");
         assert.ok(n.t < 45, "no ha in stutter segment");
       }
       if (n.kind === "overblow" && n.cueExpr) { cueTotal++; if (n.ha) cueHa++; }
