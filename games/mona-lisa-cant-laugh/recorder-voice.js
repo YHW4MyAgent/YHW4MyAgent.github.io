@@ -1,4 +1,4 @@
-// Recorder voice for 《蒙娜麗莎不能笑》 v0.6.1.
+// Recorder voice for 《蒙娜麗莎不能笑》 v0.7.0.
 //
 // Yi-hen confirmed the v0.6.0 recorder did load, but its breath/chiff
 // was far too prominent. Cache-busting still prevents mixed old/new
@@ -152,8 +152,10 @@
       if (over) {
         osc.detune.linearRampToValueAtTime(ev.cents + 90, t + Math.min(0.12, dur));
       } else {
-        osc.detune.linearRampToValueAtTime(ev.cents * 0.72, t + Math.min(0.09, dur));
-        osc.detune.linearRampToValueAtTime(ev.cents * 0.58, t + dur);
+        // Settle most of the way but keep the mistake audible:
+        // v0.6.1 recovered to 58% and early pitch errors vanished.
+        osc.detune.linearRampToValueAtTime(ev.cents * 0.92, t + Math.min(0.09, dur));
+        osc.detune.linearRampToValueAtTime(ev.cents * 0.85, t + dur);
       }
       vibDepth.connect(osc.detune);
       og.gain.value = partial[1];
