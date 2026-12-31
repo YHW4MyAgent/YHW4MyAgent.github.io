@@ -689,7 +689,7 @@ const Music = (() => {
    Pre-game: frame + Renaissance title + Play button. Play opens the
    camera-consent modal; Start requests the front camera, calibrates,
    then the minute runs with only frame + countdown bar/time below.
-   Lose: smile > threshold continuously for 2s, or no face for 5s
+   Lose: smile > threshold continuously for 0.5s, or no face for 5s
    (SmileLogic judge). No pause -- hiding counts toward the 5s. */
 let lastTick = performance.now();
 function setHud(remain) {
