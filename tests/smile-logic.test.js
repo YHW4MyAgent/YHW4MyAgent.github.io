@@ -27,3 +27,27 @@ assert.strictEqual(S.median([3, 1, 2]), 2);
 assert.strictEqual(S.median([]), 0);
 
 console.log("smile-logic tests passed");
+
+// v0.3.0 one-minute choreography: serious stare -> basic joy/anger/
+// sorrow/fear -> advanced faces quickening -> steady-face finale.
+assert.strictEqual(S.GAME_SECONDS, 60);
+assert.strictEqual(S.timelineAt(0).expr, "serious");
+assert.strictEqual(S.timelineAt(2.9).phase, "intro");
+const basicSeen = new Set();
+for (let t = 3; t < 23; t += 0.5) { basicSeen.add(S.timelineAt(t).expr); assert.strictEqual(S.timelineAt(t).phase, "basic"); }
+assert.deepStrictEqual([...basicSeen].sort(), ["angry", "fear", "laugh", "sad"]);
+// Basic slots are 2.5s; advanced 2s then 1.6s (switching speeds up).
+assert.strictEqual(S.timelineAt(3).expr, S.timelineAt(5.4).expr);
+assert.notStrictEqual(S.timelineAt(3).expr, S.timelineAt(5.6).expr);
+assert.strictEqual(S.timelineAt(23).expr, S.timelineAt(24.9).expr);
+assert.notStrictEqual(S.timelineAt(23).expr, S.timelineAt(25.1).expr);
+assert.strictEqual(S.timelineAt(39).expr, S.timelineAt(40.5).expr);
+assert.notStrictEqual(S.timelineAt(39).expr, S.timelineAt(40.7).expr);
+const advSeen = new Set();
+for (let t = 23; t < 55; t += 0.4) advSeen.add(S.timelineAt(t).expr);
+for (const e of ["squint", "asym", "eyeroll", "kiss", "sour"]) assert.ok(advSeen.has(e), "advanced has " + e);
+assert.ok(!advSeen.has("tongue") && !basicSeen.has("tongue"), "tongue removed");
+assert.strictEqual(S.timelineAt(55).expr, "steady");
+assert.strictEqual(S.timelineAt(59.9).expr, "steady");
+assert.strictEqual(S.timelineAt(59.9).phase, "finale");
+console.log("timeline tests passed");
