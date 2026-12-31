@@ -121,3 +121,63 @@ for (const kind of ["lose", "win"]) {
   assert.ok(s.length >= 4 && s.every(n => n.vel <= M.MAX_VEL && n.dur > 0));
 }
 console.log("sting tests passed");
+
+// v0.6.1 recorder timbre: render one sustained note in Node from the
+// same profile/envelope the browser voice uses. A recorder must hold
+// its middle level (not decay like piano) and be fundamental-led.
+const R = require("../games/mona-lisa-cant-laugh/recorder-voice.js");
+assert.ok(R.PROFILE.attackSec >= 0.04, "breath attack is not a struck transient");
+assert.strictEqual(R.PROFILE.sustainLevel, 1);
+assert.ok(R.PROFILE.partials[1][1] <= 0.1, "second harmonic stays faint");
+assert.ok(R.breathEnvelopeAt(0.4, 0.8, false) > 0.04,
+  "air noise continues through the sustained middle");
+for (const t of [0.12, 0.3, 0.5, 0.68])
+  assert.strictEqual(R.envelopeAt(t, 0.8), 1, "flat sustain at " + t + "s");
+
+function renderRecorderSample() {
+  const sampleRate = 44100, dur = 0.8, f0 = R.midiFreq(76);
+  const out = new Float64Array(Math.floor(sampleRate * dur));
+  const rng = mulberry32(20261231);
+  let airState = 0;
+  for (let i = 0; i < out.length; i++) {
+    const t = i / sampleRate;
+    let tone = 0;
+    for (const [mult, amp] of R.PROFILE.partials)
+      tone += amp * Math.sin(2 * Math.PI * f0 * mult * t);
+    // One-pole filtered deterministic noise approximates breath air.
+    airState += 0.18 * ((rng() * 2 - 1) - airState);
+    out[i] = R.envelopeAt(t, dur) * tone +
+      R.breathEnvelopeAt(t, dur, false) * airState * 2.4;
+  }
+  return { out, sampleRate, f0 };
+}
+function rmsWindow(samples, sampleRate, start, end) {
+  let sum = 0, n = 0;
+  for (let i = Math.floor(start * sampleRate); i < Math.floor(end * sampleRate); i++) {
+    sum += samples[i] * samples[i]; n++;
+  }
+  return Math.sqrt(sum / n);
+}
+function goertzelPower(samples, sampleRate, freq, start, end) {
+  let re = 0, im = 0;
+  for (let i = Math.floor(start * sampleRate); i < Math.floor(end * sampleRate); i++) {
+    const phase = 2 * Math.PI * freq * i / sampleRate;
+    re += samples[i] * Math.cos(phase);
+    im -= samples[i] * Math.sin(phase);
+  }
+  return re * re + im * im;
+}
+const rendered = renderRecorderSample();
+const earlySustain = rmsWindow(rendered.out, rendered.sampleRate, 0.18, 0.30);
+const lateSustain = rmsWindow(rendered.out, rendered.sampleRate, 0.52, 0.64);
+const sustainRatio = lateSustain / earlySustain;
+assert.ok(sustainRatio > 0.9 && sustainRatio < 1.1,
+  "sustain RMS stays flat, ratio " + sustainRatio.toFixed(3));
+const fundamental = goertzelPower(rendered.out, rendered.sampleRate, rendered.f0, 0.18, 0.64);
+const second = goertzelPower(rendered.out, rendered.sampleRate, rendered.f0 * 2, 0.18, 0.64);
+const third = goertzelPower(rendered.out, rendered.sampleRate, rendered.f0 * 3, 0.18, 0.64);
+assert.ok(fundamental > second * 50, "fundamental dominates second harmonic");
+assert.ok(fundamental > third * 500, "fundamental dominates third harmonic");
+console.log("recorder-voice tests passed (sustain RMS ratio:",
+  sustainRatio.toFixed(3), "| fundamental/second power:",
+  (fundamental / second).toFixed(1) + ")");

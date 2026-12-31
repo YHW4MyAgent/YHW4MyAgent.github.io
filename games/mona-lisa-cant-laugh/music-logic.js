@@ -1,4 +1,4 @@
-// Pure music scheduling logic for 《蒙娜麗莎不能笑》 v0.6.0, shared by
+// Pure music scheduling logic for 《蒙娜麗莎不能笑》 v0.6.1, shared by
 // the game page and Node unit tests.
 //
 // Yi-hen: the synthesised piano sounded muffled, so the whole minute is
