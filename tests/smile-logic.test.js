@@ -53,8 +53,9 @@ assert.strictEqual(S.timelineAt(59.9).expr, "steady");
 assert.strictEqual(S.timelineAt(59.9).phase, "finale");
 console.log("timeline tests passed");
 
-// v0.6.0 recorder music: Für Elise tempo map + restrained kid mistakes.
-// Seeded RNG, many simulated minutes, rates must stay in design range.
+// v0.8.0 recorder music: Yi-hen's four 15s segments -- normal /
+// nervous rushing / laughing chaos / slow stutter -- full 60s.
+// Seeded RNG, 300 simulated minutes, rates in design range.
 const M = require("../games/mona-lisa-cant-laugh/music-logic.js");
 function mulberry32(a) {
   return function () {
@@ -64,34 +65,31 @@ function mulberry32(a) {
     return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
   };
 }
-// Tempo map: base eighth-note step strictly shrinks across phases;
-// nervous rushing shrinks intervals further inside each phrase but
-// the effective step never drops below the human-playable floor.
-assert.deepStrictEqual(M.TEMPO.map(r => r[0]), [3, 23, 39, 50]);
-for (let i = 1; i < M.TEMPO.length; i++)
-  assert.ok(M.TEMPO[i][1] < M.TEMPO[i - 1][1], "tempo accelerates");
-assert.strictEqual(M.tempoAt(0)[1], 0.44);
-assert.strictEqual(M.tempoAt(49.9)[1], 0.26);
+assert.deepStrictEqual(M.SEGMENTS.map(r => r.until), [15, 30, 45, 60]);
+assert.deepStrictEqual(M.SEGMENTS.map(r => r.name),
+  ["normal", "nervous", "chaos", "stutter"]);
+assert.strictEqual(M.phaseAt(0), "normal");
+assert.strictEqual(M.phaseAt(15), "nervous");
+assert.strictEqual(M.phaseAt(30), "chaos");
+assert.strictEqual(M.phaseAt(45), "stutter");
+assert.strictEqual(M.phaseAt(59.9), "stutter");
 assert.strictEqual(M.MIN_STEP, 0.22);
-assert.strictEqual(M.FINALE_START, 50);
-assert.strictEqual(M.phaseAt(49.9), "fast");
-assert.strictEqual(M.phaseAt(50), "finale");
-assert.strictEqual(M.phaseAt(57), "finale");
 
-const design = { intro: 0.107, basic: 0.119, advanced: 0.123, fast: 0.155 };
-const counts = {}, mistakes = {}, kinds = { pitch: 0, timing: 0, overblow: 0 };
-const phaseSteps = { intro: [], basic: [], advanced: [], fast: [] };
-let maxVel = 0, cueOverblows = 0, maxCueAlign = 0, worstGap = 0, worstCoverage = 1;
-let earlyPitchTotal = 0, earlyPitchMin = Infinity;
+const counts = {}, mistakes = {}, kinds = {};
+const segSteps = { normal: [], nervous: [], chaos: [], stutter: [] };
+let maxVel = 0, cueOverblows = 0, maxCueAlign = 0;
+let worstGap = 0, worstCoverage = 1, minEnd = Infinity, stutterTotal = 0;
 for (let run = 0; run < 300; run++) {
   const plan = M.schedule(mulberry32(1000 + run));
   assert.ok(plan.notes.length > 150, "full minute of notes");
-  // v0.7.1: no breath/air events at all.
   assert.ok(!plan.breaths || plan.breaths.length === 0, "no breath events");
-  // v0.7.1: music is a full continuous 60 seconds -- every 2s
-  // window has a note sounding, and the largest silent gap between
-  // consecutive notes stays tiny.
   const sorted = [...plan.notes].sort((a, b) => a.t - b.t);
+  // Absolute-axis fill: last note ends at/after 60s, every 1s window
+  // has a note sounding, silent gaps never exceed the stutter cap.
+  const end = Math.max(...sorted.map(n => n.t + n.dur));
+  minEnd = Math.min(minEnd, end);
+  assert.ok(end >= 60, "music reaches 60s, ends " + end.toFixed(2));
+  assert.strictEqual(sorted[0].t, 0, "music starts at 0");
   let coveredUntil = 0, covered = 0, maxGap = 0;
   for (const n of sorted) {
     if (n.t > coveredUntil) {
@@ -105,105 +103,67 @@ for (let run = 0; run < 300; run++) {
   }
   worstGap = Math.max(worstGap, maxGap);
   worstCoverage = Math.min(worstCoverage, covered / 60);
-  assert.ok(maxGap <= 0.05, "max silent gap " + maxGap.toFixed(3) + "s");
-  assert.ok(covered / 60 >= 0.97, "note coverage " + (covered / 60).toFixed(3));
-  for (let w = 0; w < 60; w += 2)
-    assert.ok(sorted.some(n => n.t < w + 2 && n.t + n.dur > w),
-      "note sounding in window " + w + "-" + (w + 2) + "s");
-  // v0.7.1: pitch mistakes in the first 15s are guaranteed audible.
-  const earlyPitch = plan.notes.filter(n => n.t < 15 && n.kind === "pitch").length;
-  earlyPitchTotal += earlyPitch;
-  earlyPitchMin = Math.min(earlyPitchMin, earlyPitch);
-  assert.ok(earlyPitch >= 3, "first 15s has audible pitch mistakes: " + earlyPitch);
-  // v0.7.1: last ten seconds are ultra-slow long notes joined end
-  // to end, continuous through the 57-60 steady face to 60s.
-  const lastTen = plan.notes.filter(n => n.t >= 50);
-  assert.ok(lastTen.length >= 4, "last ten seconds still has notes");
-  assert.ok(lastTen.every(n => n.dur >= 1.2), "finale notes are long");
-  assert.ok(lastTen.some(n => n.t >= 57), "steady-face seconds still sound");
-  for (const n of plan.notes)
-    if (phaseSteps[n.phase]) phaseSteps[n.phase].push(n.step);
+  assert.ok(maxGap <= M.MAX_GAP + 1e-9, "max silent gap " + maxGap.toFixed(3));
+  for (let w = 0; w < 60; w++)
+    assert.ok(sorted.some(n => n.t < w + 1 && n.t + n.dur > w),
+      "note sounding in window " + w + "-" + (w + 1) + "s");
+  // Segment 4 must actually stutter: repeated attacks exist.
+  const stutters = plan.notes.filter(n => n.kind === "stutter");
+  assert.ok(stutters.length >= 4, "stutter attacks in last segment");
+  assert.ok(stutters.every(n => n.t >= 45), "stutter only in segment 4");
+  stutterTotal += stutters.length;
   for (const n of plan.notes) {
     assert.ok(n.t >= 0 && n.t < 60, "note inside the minute");
-    assert.ok(n.vel <= M.MAX_VEL, "velocity capped, no ear-splitting squeak");
-    assert.ok(n.dur > 0);
+    assert.ok(n.vel <= M.MAX_VEL, "velocity capped");
+    assert.ok(n.dur > 0 && n.step >= M.MIN_STEP - 1e-9, "step floor");
     maxVel = Math.max(maxVel, n.vel);
-    if (n.phase === "finale") continue;
+    segSteps[n.phase].push(n.step);
     counts[n.phase] = (counts[n.phase] || 0) + 1;
-    if (n.kind !== "clean") {
+    if (n.kind !== "clean" && n.kind !== "stutter") {
       mistakes[n.phase] = (mistakes[n.phase] || 0) + 1;
-      kinds[n.kind]++;
+      kinds[n.kind] = (kinds[n.kind] || 0) + 1;
       if (n.kind === "pitch")
-        assert.ok(Math.abs(n.cents) >= 40 && Math.abs(n.cents) <= 90, "pitch off by 40-90 cents");
+        assert.ok(Math.abs(n.cents) >= 40 && Math.abs(n.cents) <= 110);
       if (n.kind === "overblow") {
-        assert.ok(n.cents >= 60 && n.cents <= 140, "overblow jumps sharp");
+        assert.ok(n.cents >= 60 && n.cents <= 140);
+        assert.ok(n.t < 45, "no squeaks in stutter segment");
         if (n.cueExpr) {
           cueOverblows++;
-          assert.ok(M.EXAGGERATED.includes(n.cueExpr), "cue squeak on exaggerated face");
+          assert.ok(M.EXAGGERATED.includes(n.cueExpr));
           const align = Math.abs(n.t - n.cueT);
           maxCueAlign = Math.max(maxCueAlign, align);
-          assert.ok(align <= M.tempoAt(n.cueT)[1],
-            "cue squeak within one eighth note of expression switch");
+          assert.ok(align <= M.segmentAt(n.cueT).step + 0.05,
+            "cue squeak near expression switch");
         }
       }
-    } else assert.strictEqual(n.cents, 0, "clean notes in tune");
+      if (n.kind === "wrong" || n.kind === "repeat")
+        assert.strictEqual(n.phase, "chaos", "wrong/repeat only in chaos");
+    }
   }
-  // Finale: ultra-slow long notes from 50s, legato, ending at 60s.
-  const fin = plan.notes.filter(n => n.phase === "finale");
-  assert.strictEqual(fin.length, 6);
-  assert.strictEqual(fin[0].t, 50);
-  assert.ok(Math.abs(fin[fin.length - 1].t + fin[fin.length - 1].dur - 60) < 0.01,
-    "finale plays right up to 60s");
-  for (let i = 1; i < fin.length; i++)
-    assert.ok(fin[i].t - (fin[i - 1].t + fin[i - 1].dur) <= 0.05,
-      "finale notes joined without silent gaps");
-  // Effective step never faster than a kid can blow.
-  for (const n of plan.notes)
-    if (n.phase !== "finale")
-      assert.ok(n.step >= M.MIN_STEP - 1e-9, "step floor respected");
 }
-for (const phase of Object.keys(design)) {
-  const rate = (mistakes[phase] || 0) / counts[phase];
-  assert.ok(Math.abs(rate - design[phase]) < 0.025,
-    phase + " mistake rate " + rate.toFixed(3) + " near design " + design[phase]);
-}
-const totalMistakes = kinds.pitch + kinds.timing + kinds.overblow;
-assert.ok(kinds.pitch > kinds.timing && kinds.timing > kinds.overblow,
-  "pitch most common, overblow rarest");
-assert.ok(cueOverblows / 300 >= 1.8 && cueOverblows / 300 <= 3.5,
-  "restrained cue squeaks per minute: " + (cueOverblows / 300).toFixed(2));
-assert.ok(cueOverblows / kinds.overblow > 0.7,
-  "most overblows land on expression cues, share " +
-  (cueOverblows / kinds.overblow).toFixed(3));
-// v0.7.1 nervous rushing, quantified: the coefficient of variation
-// of effective eighth-note steps rises phase by phase (intervals get
-// more uneven as nerves rise), while mean step still shrinks.
-function cv(a) {
-  const m = a.reduce((x, y) => x + y, 0) / a.length;
-  const sd = Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / a.length);
-  return { mean: m, cv: sd / m };
-}
-const stepStats = {};
-for (const ph of Object.keys(phaseSteps)) stepStats[ph] = cv(phaseSteps[ph]);
-assert.ok(stepStats.intro.cv < stepStats.basic.cv &&
-  stepStats.basic.cv < stepStats.advanced.cv &&
-  stepStats.advanced.cv < stepStats.fast.cv,
-  "interval unevenness rises with nerves: " +
-  Object.keys(stepStats).map(p => p + "=" + stepStats[p].cv.toFixed(3)).join(" "));
-assert.ok(stepStats.intro.mean > stepStats.basic.mean &&
-  stepStats.basic.mean > stepStats.advanced.mean &&
-  stepStats.advanced.mean > stepStats.fast.mean,
-  "mean tempo still speeds up overall");
+// Mistake rates rise segment by segment, chaos highest; stutter
+// segment's non-stutter mistakes fall back below chaos.
+const rate = ph => (mistakes[ph] || 0) / counts[ph];
+assert.ok(rate("normal") < rate("nervous") &&
+  rate("nervous") < rate("chaos"), "mistakes escalate to chaos: " +
+  ["normal","nervous","chaos","stutter"].map(p => p + "=" + rate(p).toFixed(3)).join(" "));
+assert.ok(rate("stutter") < rate("chaos"), "stutter calms below chaos");
+assert.ok(rate("normal") > 0.04 && rate("chaos") > 0.28, "rates audible");
+assert.ok(kinds.wrong > 0 && kinds.repeat > 0, "chaos wrong/repeat notes");
+assert.ok(cueOverblows / 300 >= 1.5, "cue squeaks present: " + (cueOverblows/300).toFixed(2));
+// Mean step: normal > nervous > chaos (speeding up), stutter slowest.
+const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+assert.ok(mean(segSteps.normal) > mean(segSteps.nervous) &&
+  mean(segSteps.nervous) > mean(segSteps.chaos), "tempo rises to chaos");
+assert.ok(mean(segSteps.stutter) > mean(segSteps.normal), "stutter is slow");
 console.log("music-logic tests passed (mistake rates:",
-  Object.keys(design).map(p => p + "=" + ((mistakes[p] || 0) / counts[p]).toFixed(3)).join(" "),
+  ["normal","nervous","chaos","stutter"].map(p => p + "=" + rate(p).toFixed(3)).join(" "),
   "| kinds:", JSON.stringify(kinds),
   "| cue squeaks/run:", (cueOverblows / 300).toFixed(2),
-  "| cue share:", (cueOverblows / kinds.overblow).toFixed(3),
-  "| max cue align:", maxCueAlign.toFixed(3) + "s",
+  "| stutters/run:", (stutterTotal / 300).toFixed(1),
   "| worst silent gap:", worstGap.toFixed(3) + "s",
   "| worst coverage:", worstCoverage.toFixed(3),
-  "| early pitch/run:", (earlyPitchTotal / 300).toFixed(2), "min", earlyPitchMin,
-  "| step CV:", Object.keys(stepStats).map(p => p + "=" + stepStats[p].cv.toFixed(3)).join(" "),
+  "| min end:", minEnd.toFixed(2) + "s",
   "| maxVel:", maxVel.toFixed(2) + ")");
 // Stings stay in the recorder voice and inside caps.
 for (const kind of ["lose", "win"]) {
@@ -212,14 +172,14 @@ for (const kind of ["lose", "win"]) {
 }
 console.log("sting tests passed");
 
-// v0.7.1 recorder timbre: render one sustained note in Node from the
+// v0.8.0 recorder timbre: render one sustained note in Node from the
 // same profile/envelope the browser voice uses. A recorder must hold
 // its middle level (not decay like piano) and be fundamental-led.
 const R = require("../games/mona-lisa-cant-laugh/recorder-voice.js");
 assert.ok(R.PROFILE.attackSec >= 0.04, "soft attack is not a struck transient");
 assert.strictEqual(R.PROFILE.sustainLevel, 1);
 assert.ok(R.PROFILE.partials[1][1] <= 0.1, "second harmonic stays faint");
-// v0.7.1: all breath/air sound removed from the voice.
+// v0.8.0: all breath/air sound removed from the voice.
 assert.strictEqual(R.PROFILE.breathSustain, undefined, "no sustained air noise");
 assert.strictEqual(R.PROFILE.breathAttack, undefined, "no attack chiff");
 assert.strictEqual(R.breathEnvelopeAt, undefined, "no breath envelope");

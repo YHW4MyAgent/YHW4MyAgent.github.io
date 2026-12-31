@@ -1,4 +1,4 @@
-// Recorder voice for 《蒙娜麗莎不能笑》 v0.7.1.
+// Recorder voice for 《蒙娜麗莎不能笑》 v0.8.0.
 //
 // v0.7.1: Yi-hen asked for every breath/air sound removed, so this
 // voice is a clean sustained recorder tone only -- no chiff, no
