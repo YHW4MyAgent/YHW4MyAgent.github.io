@@ -1,5 +1,5 @@
 "use strict";
-/* 蒙娜麗莎不能笑 — 一分鐘挑戰 v0.6.0
+/* 蒙娜麗莎不能笑 — 一分鐘挑戰 v0.6.1
    相機畫面只在本裝置運算，不上傳、不錄影、不存照片。 */
 const $ = (id) => document.getElementById(id);
 const canvas = $("stage"), ctx = canvas.getContext("2d");
@@ -282,7 +282,7 @@ function render(now) {
 }
 
 
-/* ---------- Für Elise on a school kid's recorder (v0.6.0) ----------
+/* ---------- Für Elise on a school kid's recorder (v0.6.1) ----------
    Yi-hen: the synthesised piano sounded muffled (that was the stacked
    lowpass + generated reverb + octave doubling, not the camera or the
    network), so the whole minute is now one kid blowing a recorder --
@@ -298,7 +298,6 @@ function render(now) {
 const Music = (() => {
   let ctx = null, master = null, noiseBuf = null, nodes = [], playing = false;
   let pendingStart = false, fallbackArmed = false;
-  const mf = m => 440 * Math.pow(2, (m - 69) / 12);
   function ensure() {
     if (!ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -333,58 +332,14 @@ const Music = (() => {
     window.addEventListener("pointerdown", retry, { once: true });
     window.addEventListener("touchend", retry, { once: true });
   }
-  /* Breath noise: band-passed air, used for phrase breaths and the
-     chiff at each note attack. */
+  /* Breath phrases and pitched notes are rendered by
+     recorder-voice.js: flat sustain, continuous air, pitch scoop and
+     an air-release tail, with no struck/decaying piano envelope. */
   function breath(t, dur, vel, freq) {
-    const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
-    const bp = ctx.createBiquadFilter();
-    bp.type = "bandpass"; bp.frequency.value = freq || 2100; bp.Q.value = 0.7;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(vel, t + Math.min(0.05, dur * 0.4));
-    g.gain.linearRampToValueAtTime(0, t + dur);
-    src.connect(bp); bp.connect(g); g.connect(master);
-    src.start(t); src.stop(t + dur + 0.05);
-    nodes.push(src);
+    nodes.push(...RecorderVoice.renderBreath(ctx, master, noiseBuf, t, dur, vel, freq));
   }
-  /* One recorder note: near-sine fundamental, faint 2nd/3rd harmonics,
-     breath chiff on the attack, slightly unsteady vibrato, pitch from
-     the planned cents offset. Overblown notes chirp sharp, jump an
-     octave partial and squeak -- but velocity is capped in the plan
-     and the compressor keeps it from hurting. */
   function note(ev, T) {
-    const t = T + ev.t, dur = ev.dur, vel = ev.vel;
-    const f0 = mf(ev.midi);
-    const over = ev.kind === "overblow";
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(vel, t + 0.03);
-    g.gain.setValueAtTime(vel, t + Math.max(0.03, dur - 0.05));
-    g.gain.linearRampToValueAtTime(0, t + dur + 0.04);
-    g.connect(master);
-    // Unsteady kid vibrato, fading in on longer notes.
-    const lfo = ctx.createOscillator(), lfoG = ctx.createGain();
-    lfo.frequency.value = 4.6 + Math.random() * 1.2;
-    lfoG.gain.setValueAtTime(0, t);
-    lfoG.gain.linearRampToValueAtTime(7, t + Math.min(0.35, dur));
-    lfo.connect(lfoG); lfo.start(t); lfo.stop(t + dur + 0.1);
-    nodes.push(lfo);
-    const partials = over
-      ? [[1, 1], [2, 0.55], [3, 0.18]]
-      : [[1, 1], [2, 0.13], [3, 0.045]];
-    partials.forEach(([mult, amp]) => {
-      const o = ctx.createOscillator(), og = ctx.createGain();
-      o.type = "sine"; o.frequency.value = f0 * mult;
-      o.detune.setValueAtTime(ev.cents, t);
-      if (over) o.detune.linearRampToValueAtTime(ev.cents + 90, t + Math.min(0.12, dur));
-      else o.detune.linearRampToValueAtTime(ev.cents * 0.6, t + dur); // settles a bit
-      lfoG.connect(o.detune);
-      og.gain.value = amp;
-      o.connect(og); og.connect(g);
-      o.start(t); o.stop(t + dur + 0.1);
-      nodes.push(o);
-    });
-    breath(t, Math.min(0.09, dur), vel * (over ? 0.35 : 0.10), over ? 3200 : 2400);
+    nodes.push(...RecorderVoice.renderNote(ctx, master, noiseBuf, ev, T, Math.random));
   }
   function stop() {
     nodes.forEach(n => { try { n.stop(); } catch (e) {} });
@@ -395,9 +350,15 @@ const Music = (() => {
     if (ctx.state !== "running") { pendingStart = true; armFallback(); return; }
     stop(); playing = true;
     const T = ctx.currentTime + 0.08;
-    const plan = MusicLogic.schedule(Math.random);
+    const cues = [];
+    let prevExpr = "";
+    for (let ct = 0; ct < 57; ct += 0.05) {
+      const expr = SmileLogic.timelineAt(ct).expr;
+      if (expr !== prevExpr) { cues.push({ t: Math.round(ct * 100) / 100, expr }); prevExpr = expr; }
+    }
+    const plan = MusicLogic.schedule(Math.random, cues);
     plan.notes.forEach(ev => note(ev, T));
-    plan.breaths.forEach(b => breath(T + b.t, b.dur, b.vel * 0.14));
+    plan.breaths.forEach(b => breath(T + b.t, b.dur, b.vel * 0.05));
   }
   function sting(kind) {
     if (!ensure()) return;

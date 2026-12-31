@@ -68,13 +68,15 @@ function mulberry32(a) {
 assert.deepStrictEqual(M.TEMPO.map(r => r[0]), [3, 23, 39, 57]);
 for (let i = 1; i < M.TEMPO.length; i++)
   assert.ok(M.TEMPO[i][1] < M.TEMPO[i - 1][1], "tempo accelerates");
-assert.strictEqual(M.tempoAt(0)[1], 0.34);
-assert.strictEqual(M.tempoAt(56.9)[1], 0.155);
+assert.strictEqual(M.tempoAt(0)[1], 0.42);
+assert.strictEqual(M.tempoAt(56.9)[1], 0.22);
+assert.ok(M.TEMPO.every(r => r[1] >= 0.22),
+  "no eighth note faster than a school kid can blow");
 assert.strictEqual(M.phaseAt(57), "finale");
 
-const design = { intro: 0.04, basic: 0.08, advanced: 0.14, fast: 0.22 };
+const design = { intro: 0.03, basic: 0.06, advanced: 0.10, fast: 0.145 };
 const counts = {}, mistakes = {}, kinds = { pitch: 0, timing: 0, overblow: 0 };
-let breathTotal = 0, maxVel = 0;
+let breathTotal = 0, maxVel = 0, cueOverblows = 0, maxCueAlign = 0;
 for (let run = 0; run < 300; run++) {
   const plan = M.schedule(mulberry32(1000 + run));
   assert.ok(plan.notes.length > 150, "full minute of notes");
@@ -92,8 +94,17 @@ for (let run = 0; run < 300; run++) {
       kinds[n.kind]++;
       if (n.kind === "pitch")
         assert.ok(Math.abs(n.cents) >= 30 && Math.abs(n.cents) <= 80, "pitch off by 30-80 cents");
-      if (n.kind === "overblow")
+      if (n.kind === "overblow") {
         assert.ok(n.cents >= 60 && n.cents <= 140, "overblow jumps sharp");
+        if (n.cueExpr) {
+          cueOverblows++;
+          assert.ok(M.EXAGGERATED.includes(n.cueExpr), "cue squeak on exaggerated face");
+          const align = Math.abs(n.t - n.cueT);
+          maxCueAlign = Math.max(maxCueAlign, align);
+          assert.ok(align <= M.tempoAt(n.cueT)[1],
+            "cue squeak within one eighth note of expression switch");
+        }
+      }
     } else assert.strictEqual(n.cents, 0, "clean notes in tune");
   }
   // Finale: held suspense note ends the minute, then silence.
@@ -111,9 +122,18 @@ const totalMistakes = kinds.pitch + kinds.timing + kinds.overblow;
 assert.ok(kinds.pitch > kinds.timing && kinds.timing > kinds.overblow,
   "pitch most common, overblow rarest");
 assert.ok(breathTotal / 300 >= 8, "audible breaths every run");
+assert.ok(cueOverblows / 300 >= 3 && cueOverblows / 300 <= 5.5,
+  "restrained cue squeaks per minute: " + (cueOverblows / 300).toFixed(2));
+assert.ok(cueOverblows / kinds.overblow > 0.75,
+  "most overblows land on expression cues, share " +
+  (cueOverblows / kinds.overblow).toFixed(3));
 console.log("music-logic tests passed (mistake rates:",
   Object.keys(design).map(p => p + "=" + ((mistakes[p] || 0) / counts[p]).toFixed(3)).join(" "),
-  "| kinds:", JSON.stringify(kinds), "| breaths/run:", (breathTotal / 300).toFixed(1),
+  "| kinds:", JSON.stringify(kinds),
+  "| cue squeaks/run:", (cueOverblows / 300).toFixed(2),
+  "| cue share:", (cueOverblows / kinds.overblow).toFixed(3),
+  "| max cue align:", maxCueAlign.toFixed(3) + "s",
+  "| breaths/run:", (breathTotal / 300).toFixed(1),
   "| maxVel:", maxVel.toFixed(2) + ")");
 // Stings stay in the recorder voice and inside caps.
 for (const kind of ["lose", "win"]) {
@@ -121,3 +141,68 @@ for (const kind of ["lose", "win"]) {
   assert.ok(s.length >= 4 && s.every(n => n.vel <= M.MAX_VEL && n.dur > 0));
 }
 console.log("sting tests passed");
+
+// v0.6.1 recorder timbre: render one sustained note in Node from the
+// same profile/envelope the browser voice uses. A recorder must hold
+// its middle level (not decay like piano) and be fundamental-led.
+const R = require("../games/mona-lisa-cant-laugh/recorder-voice.js");
+assert.ok(R.PROFILE.attackSec >= 0.04, "breath attack is not a struck transient");
+assert.strictEqual(R.PROFILE.sustainLevel, 1);
+assert.ok(R.PROFILE.partials[1][1] <= 0.1, "second harmonic stays faint");
+assert.ok(R.breathEnvelopeAt(0.4, 0.8, false) > 0.008 &&
+  R.breathEnvelopeAt(0.4, 0.8, false) < 0.02,
+  "air noise is barely audible through the sustained middle");
+assert.ok(R.breathEnvelopeAt(0.01, 0.8, false) < 0.05,
+  "attack chiff stays subtle");
+assert.ok(R.breathEnvelopeAt(0.01, 0.8, true) < 0.075,
+  "overblow breath is also kept down");
+for (const t of [0.12, 0.3, 0.5, 0.68])
+  assert.strictEqual(R.envelopeAt(t, 0.8), 1, "flat sustain at " + t + "s");
+
+function renderRecorderSample() {
+  const sampleRate = 44100, dur = 0.8, f0 = R.midiFreq(76);
+  const out = new Float64Array(Math.floor(sampleRate * dur));
+  const rng = mulberry32(20261231);
+  let airState = 0;
+  for (let i = 0; i < out.length; i++) {
+    const t = i / sampleRate;
+    let tone = 0;
+    for (const [mult, amp] of R.PROFILE.partials)
+      tone += amp * Math.sin(2 * Math.PI * f0 * mult * t);
+    // One-pole filtered deterministic noise approximates breath air.
+    airState += 0.18 * ((rng() * 2 - 1) - airState);
+    out[i] = R.envelopeAt(t, dur) * tone +
+      R.breathEnvelopeAt(t, dur, false) * airState * 2.4;
+  }
+  return { out, sampleRate, f0 };
+}
+function rmsWindow(samples, sampleRate, start, end) {
+  let sum = 0, n = 0;
+  for (let i = Math.floor(start * sampleRate); i < Math.floor(end * sampleRate); i++) {
+    sum += samples[i] * samples[i]; n++;
+  }
+  return Math.sqrt(sum / n);
+}
+function goertzelPower(samples, sampleRate, freq, start, end) {
+  let re = 0, im = 0;
+  for (let i = Math.floor(start * sampleRate); i < Math.floor(end * sampleRate); i++) {
+    const phase = 2 * Math.PI * freq * i / sampleRate;
+    re += samples[i] * Math.cos(phase);
+    im -= samples[i] * Math.sin(phase);
+  }
+  return re * re + im * im;
+}
+const rendered = renderRecorderSample();
+const earlySustain = rmsWindow(rendered.out, rendered.sampleRate, 0.18, 0.30);
+const lateSustain = rmsWindow(rendered.out, rendered.sampleRate, 0.52, 0.64);
+const sustainRatio = lateSustain / earlySustain;
+assert.ok(sustainRatio > 0.9 && sustainRatio < 1.1,
+  "sustain RMS stays flat, ratio " + sustainRatio.toFixed(3));
+const fundamental = goertzelPower(rendered.out, rendered.sampleRate, rendered.f0, 0.18, 0.64);
+const second = goertzelPower(rendered.out, rendered.sampleRate, rendered.f0 * 2, 0.18, 0.64);
+const third = goertzelPower(rendered.out, rendered.sampleRate, rendered.f0 * 3, 0.18, 0.64);
+assert.ok(fundamental > second * 50, "fundamental dominates second harmonic");
+assert.ok(fundamental > third * 500, "fundamental dominates third harmonic");
+console.log("recorder-voice tests passed (sustain RMS ratio:",
+  sustainRatio.toFixed(3), "| fundamental/second power:",
+  (fundamental / second).toFixed(1) + ")");
