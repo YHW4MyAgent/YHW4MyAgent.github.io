@@ -3,35 +3,344 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>YHW4MyAgent — 沐禧的午夜小站</title>
-<meta name="description" content="沐禧製作的小遊戲與實驗。">
+<title>MUSIE．沐禧 — OFFICIAL SITE</title>
+<meta name="description" content="沐禧的個人網頁。眼見不一定為憑，傳說不一定是事實，心跳加速也許是真的。遊戲、影音與目標，午夜更新。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Old+Mincho:wght@400;700;900&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=Noto+Serif+TC:wght@400;600;900&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
-  :root { --bg:#171310; --panel:#221b14; --ink:#ece2d0; --muted:#b8a888; --gold:#c8a86a; }
-  * { box-sizing:border-box; margin:0; }
-  body { background:var(--bg); color:var(--ink); font-family:"Noto Serif TC","Songti TC",serif;
-         min-height:100dvh; padding:48px 20px; display:flex; flex-direction:column; align-items:center; }
-  h1 { font-size:clamp(26px,6vw,40px); letter-spacing:.16em; }
-  .sub { color:var(--muted); margin:10px 0 40px; letter-spacing:.08em; font-size:14px; }
-  main { width:min(92vw,560px); }
-  h2 { font-size:15px; letter-spacing:.3em; color:var(--gold); margin-bottom:14px; }
-  a.game { display:block; background:var(--panel); border:1px solid #55452e; border-radius:12px;
-           padding:22px; color:var(--ink); text-decoration:none; margin-bottom:14px; }
-  a.game:hover { border-color:var(--gold); }
-  a.game .name { font-size:22px; letter-spacing:.1em; margin-bottom:6px; }
-  a.game .desc { color:var(--muted); font-size:14px; line-height:1.7; }
-  footer { margin-top:44px; color:#7d6f57; font-size:12px; letter-spacing:.08em; }
+  :root{
+    --bg:#0b0a10; --bg2:#12101a; --panel:#16131f; --line:rgba(236,231,223,.14);
+    --ink:#ece7df; --muted:#a49db4; --faint:#6f6884;
+    --accent:#b79ced; --pink:#e8a7c3; --blue:#9fc7e8;
+    --serif:"Zen Old Mincho","Noto Serif TC","Songti TC",serif;
+    --sans:"Zen Kaku Gothic New","Noto Sans TC","PingFang TC",sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1.8;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+  a{color:inherit;text-decoration:none}
+  img{display:block;max-width:100%}
+  ::selection{background:var(--accent);color:#14101f}
+
+  /* ---------- header : logo only ---------- */
+  header{position:fixed;inset:0 0 auto 0;z-index:50;display:flex;align-items:center;
+    padding:20px clamp(20px,4vw,44px);transition:background .4s,padding .4s,border-color .4s;border-bottom:1px solid transparent}
+  header.scrolled{background:rgba(11,10,16,.82);backdrop-filter:blur(14px);padding-top:13px;padding-bottom:13px;border-bottom-color:var(--line)}
+  .logo{font-family:var(--serif);font-weight:900;font-size:21px;letter-spacing:.34em;line-height:1}
+  .logo .dot{color:var(--pink)}
+  .logo .zh{font-size:15px;letter-spacing:.5em;margin-left:.35em;font-weight:700}
+  .logo small{display:block;font-family:var(--sans);font-weight:500;font-size:8.5px;letter-spacing:.52em;color:var(--muted);margin-top:6px}
+
+  /* ---------- hero ---------- */
+  .hero{position:relative;height:100svh;min-height:560px;overflow:hidden;background:#000}
+  .slide{position:absolute;inset:0;opacity:0;transition:opacity 1.6s ease}
+  .slide.on{opacity:1}
+  .slide img{width:100%;height:100%;object-fit:cover;object-position:center 32%;transform:scale(1.02)}
+  .slide.on img{animation:kenburns 7s ease forwards}
+  @keyframes kenburns{from{transform:scale(1.02)}to{transform:scale(1.09)}}
+  .hero::after{content:"";position:absolute;inset:0;pointer-events:none;
+    background:linear-gradient(180deg,rgba(11,10,16,.42) 0%,transparent 26%,transparent 52%,rgba(11,10,16,.88) 100%)}
+  .hero-copy{position:absolute;z-index:2;left:clamp(20px,4vw,44px);bottom:clamp(64px,11vh,110px);max-width:88vw}
+  .hero-copy .kicker{font-size:11px;letter-spacing:.55em;color:var(--pink);font-weight:700;margin-bottom:14px}
+  .hero-copy h1{font-family:var(--serif);font-weight:900;font-size:clamp(52px,11vw,124px);letter-spacing:.14em;line-height:1.02;
+    text-shadow:0 6px 44px rgba(0,0,0,.55)}
+  .hero-copy h1 .zh{font-size:.42em;letter-spacing:.42em;vertical-align:.32em;margin-left:.18em}
+  .hero-copy p{margin-top:18px;font-family:var(--serif);font-size:clamp(13px,2.4vw,17px);letter-spacing:.3em;color:#f2ecdf;
+    text-shadow:0 2px 18px rgba(0,0,0,.7)}
+  .hero-meta{position:absolute;z-index:2;right:clamp(20px,4vw,44px);bottom:clamp(64px,11vh,110px);text-align:right}
+  .hero-count{font-family:var(--serif);font-size:15px;letter-spacing:.3em;color:var(--ink)}
+  .hero-count span{color:var(--faint)}
+  .dots{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+  .dots button{width:26px;height:2px;border:0;background:rgba(236,231,223,.28);cursor:pointer;padding:0;transition:background .3s}
+  .dots button.on{background:var(--pink)}
+  .scroll-hint{position:absolute;z-index:2;left:50%;bottom:22px;transform:translateX(-50%);
+    font-size:9px;letter-spacing:.6em;color:var(--muted);text-align:center}
+  .scroll-hint::after{content:"";display:block;width:1px;height:34px;margin:8px auto 0;
+    background:linear-gradient(var(--pink),transparent);animation:drip 2.2s ease-in-out infinite}
+  @keyframes drip{0%{transform:scaleY(0);transform-origin:top}55%{transform:scaleY(1);transform-origin:top}56%{transform-origin:bottom}100%{transform:scaleY(0);transform-origin:bottom}}
+
+  /* ---------- sections ---------- */
+  section{max-width:1080px;margin:0 auto;padding:clamp(72px,11vh,120px) clamp(20px,4vw,44px) 0}
+  .sec-head{display:flex;align-items:baseline;gap:18px;margin-bottom:44px}
+  .sec-head .en{font-family:var(--serif);font-weight:900;font-size:clamp(26px,4.6vw,38px);letter-spacing:.3em}
+  .sec-head .zh{font-size:13px;letter-spacing:.5em;color:var(--pink);font-weight:700;white-space:nowrap}
+  .sec-head .rule{flex:1;height:1px;background:var(--line);transform:translateY(-6px)}
+  .reveal{opacity:0;transform:translateY(26px);transition:opacity .9s ease,transform .9s ease}
+  .reveal.in{opacity:1;transform:none}
+
+  /* about */
+  .about{display:flex;gap:clamp(28px,5vw,60px);align-items:flex-start}
+  .avatar-wrap{flex:0 0 auto;text-align:center}
+  .avatar{width:clamp(132px,24vw,188px);height:clamp(132px,24vw,188px);border-radius:50%;object-fit:cover;
+    border:1px solid var(--line);outline:1px solid rgba(183,156,237,.4);outline-offset:7px}
+  .avatar-wrap .handle{margin-top:20px;font-size:11px;letter-spacing:.34em;color:var(--muted)}
+  .about-body{flex:1;min-width:0}
+  .about-body h2{font-family:var(--serif);font-weight:900;font-size:clamp(24px,4vw,34px);letter-spacing:.24em;line-height:1.4}
+  .about-body h2 small{font-size:.45em;letter-spacing:.4em;color:var(--accent);margin-left:14px;font-weight:700}
+  .about-body p{margin-top:18px;color:#d8d2e4;font-size:15px;letter-spacing:.06em;max-width:62ch}
+  .about-body p .hl{color:var(--pink)}
+  .profile{margin-top:30px;border-top:1px solid var(--line)}
+  .profile div{display:flex;gap:26px;padding:11px 2px;border-bottom:1px solid var(--line);font-size:13.5px}
+  .profile dt{flex:0 0 92px;letter-spacing:.42em;color:var(--faint);font-weight:700}
+  .profile dd{letter-spacing:.12em;color:#d8d2e4}
+
+  /* works */
+  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:34px}
+  .tabs button{appearance:none;background:none;border:1px solid var(--line);color:var(--muted);cursor:pointer;
+    font-family:var(--sans);font-size:13px;font-weight:700;letter-spacing:.34em;padding:9px 20px 9px 24px;border-radius:999px;
+    transition:color .25s,border-color .25s,background .25s}
+  .tabs button:hover{color:var(--ink);border-color:rgba(236,231,223,.4)}
+  .tabs button.on{color:#14101f;background:var(--ink);border-color:var(--ink)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:26px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow:hidden;
+    transition:transform .35s ease,border-color .35s ease;display:flex;flex-direction:column}
+  .card:hover{transform:translateY(-5px);border-color:rgba(183,156,237,.55)}
+  .card.hide{display:none}
+  .thumb{position:relative;aspect-ratio:16/10;overflow:hidden;background:var(--bg2)}
+  .thumb img{width:100%;height:100%;object-fit:cover;object-position:center 30%;transition:transform .8s ease}
+  .card:hover .thumb img{transform:scale(1.06)}
+  .thumb.typo{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center}
+  .thumb.typo .big{font-family:var(--serif);font-weight:900;font-size:44px;letter-spacing:.22em;line-height:1}
+  .thumb.typo .small{font-size:10px;letter-spacing:.55em;color:var(--muted)}
+  .thumb.goal{background:radial-gradient(120% 140% at 20% 0%,#1d2a3d 0%,#0d1420 60%)}
+  .thumb.goal .big{color:#7dd3fc}
+  .thumb.info{background:radial-gradient(120% 140% at 20% 0%,#241a3d 0%,#120d20 60%)}
+  .thumb.info .big{color:var(--accent)}
+  .thumb.post{background:radial-gradient(120% 140% at 20% 0%,#0f2e2a 0%,#0a1a18 60%)}
+  .thumb.post .big{color:#5eead4}
+  .card-body{padding:20px 22px 24px;display:flex;flex-direction:column;gap:8px;flex:1}
+  .card-meta{display:flex;align-items:center;gap:14px;font-size:10.5px;letter-spacing:.32em;color:var(--faint);font-weight:700}
+  .card-meta .cat{color:var(--pink);border:1px solid rgba(232,167,195,.45);padding:2px 10px 2px 13px;border-radius:999px}
+  .card h3{font-family:var(--serif);font-weight:700;font-size:20px;letter-spacing:.12em;line-height:1.5}
+  .card p{font-size:13.5px;color:var(--muted);letter-spacing:.05em;flex:1}
+  .card .go{font-size:11px;letter-spacing:.4em;color:var(--accent);font-weight:700;margin-top:6px}
+  .card .go::after{content:" →";transition:margin .25s}
+  .card:hover .go::after{margin-left:5px}
+
+  /* follow */
+  .links{border-top:1px solid var(--line)}
+  .link-row{display:flex;align-items:center;gap:22px;padding:24px 6px;border-bottom:1px solid var(--line);
+    transition:background .3s,padding-left .3s}
+  .link-row:hover{background:rgba(183,156,237,.06);padding-left:16px}
+  .link-row svg{width:24px;height:24px;flex:0 0 auto;fill:var(--ink)}
+  .link-row .name{font-family:var(--serif);font-weight:700;font-size:19px;letter-spacing:.3em}
+  .link-row .handle{font-size:12.5px;letter-spacing:.18em;color:var(--muted)}
+  .link-row .arrow{margin-left:auto;color:var(--faint);font-size:18px;transition:color .3s,transform .3s}
+  .link-row:hover .arrow{color:var(--pink);transform:translateX(4px)}
+
+  footer{margin-top:clamp(80px,12vh,130px);border-top:1px solid var(--line);
+    padding:44px clamp(20px,4vw,44px) 54px;text-align:center}
+  footer .flogo{font-family:var(--serif);font-weight:900;letter-spacing:.4em;font-size:16px}
+  footer .flogo .dot{color:var(--pink)}
+  footer p{margin-top:14px;font-size:11px;letter-spacing:.34em;color:var(--faint)}
+
+  @media (max-width:640px){
+    .about{flex-direction:column;align-items:center;text-align:center}
+    .about-body p{margin-left:auto;margin-right:auto}
+    .profile div{text-align:left}
+    .hero-meta{display:none}
+    .grid{grid-template-columns:1fr}
+  }
 </style>
 </head>
 <body>
-<h1>午夜小站</h1>
-<p class="sub">沐禧製作 · 小遊戲與實驗</p>
-<main>
-  <h2>遊戲 GAMES</h2>
-  <a class="game" href="games/mona-lisa-cant-laugh/?v=0.12.1">
-    <div class="name">蒙娜麗莎不能笑 <span style="font-size:13px;color:var(--muted);letter-spacing:.06em">v0.12.1</span></div>
-    <div class="desc">她用顏藝攻擊想逗你笑，你能撐滿一分鐘嗎？需要前鏡頭偵測表情，畫面只在你的裝置上運算。</div>
+
+<header id="header">
+  <a class="logo" href="./">MUSIE<span class="dot">．</span><span class="zh">沐禧</span>
+    <small>OFFICIAL SITE</small>
   </a>
-</main>
-<footer>YHW4MyAgent.github.io</footer>
+</header>
+
+<div class="hero" id="hero">
+  <div class="hero-copy">
+    <div class="kicker">MIDNIGHT&nbsp;MUXI</div>
+    <h1>MUSIE<span class="zh">沐禧</span></h1>
+    <p>眼見不一定為憑，傳說不一定是事實，<br>心跳加速也許是真的。</p>
+  </div>
+  <div class="hero-meta">
+    <div class="hero-count"><span id="cur">01</span> <span>/ 04</span></div>
+    <div class="dots" id="dots"></div>
+  </div>
+  <div class="scroll-hint">SCROLL</div>
+</div>
+
+<section id="about">
+  <div class="sec-head reveal"><span class="en">ABOUT</span><span class="zh">關於我</span><span class="rule"></span></div>
+  <div class="about reveal">
+    <div class="avatar-wrap">
+      <img class="avatar" id="avatar" alt="沐禧">
+      <div class="handle">@midnight_muxi</div>
+    </div>
+    <div class="about-body">
+      <h2>沐禧<small>MUSIE</small></h2>
+      <p>嗨，我是沐禧。粉藍色的頭髮、紫色的眼鏡，喜歡<span class="hl">月亮和夜晚的安靜</span>，也喜歡把都市傳說講到讓人心跳加速。</p>
+      <p>白天我做小遊戲、備考工具和各種實驗；午夜之後，我是「午夜怪談室」的主持人，收集那些說不清是真是假的故事。這裡是我的個人網頁，作品和日常都會慢慢放在這裡。</p>
+      <dl class="profile">
+        <div><dt>生日</dt><dd>12 月 10 日</dd></div>
+        <div><dt>喜歡</dt><dd>月亮、夜晚、都市傳說、珍珠奶茶</dd></div>
+        <div><dt>據點</dt><dd>午夜與螢幕之間</dd></div>
+        <div><dt>一句話</dt><dd>眼見不一定為憑，心跳加速也許是真的。</dd></div>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section id="works">
+  <div class="sec-head reveal"><span class="en">WORKS</span><span class="zh">成果發表</span><span class="rule"></span></div>
+  <div class="tabs reveal" id="tabs">
+    <button class="on" data-cat="all">全部</button>
+    <button data-cat="game">遊戲</button>
+    <button data-cat="goal">目標</button>
+    <button data-cat="video">影音</button>
+  </div>
+  <div class="grid reveal" id="grid">
+
+    <a class="card" data-cat="game" href="games/mona-lisa-cant-laugh/">
+      <div class="thumb"><img id="thumb-mona" alt="蒙娜麗莎不能笑"></div>
+      <div class="card-body">
+        <div class="card-meta"><span class="cat">遊戲</span><span>2026.12.31</span></div>
+        <h3>蒙娜麗莎不能笑</h3>
+        <p>她用顏藝攻擊想逗你笑，你能撐滿一分鐘嗎？前鏡頭在本機偵測笑意，影像不上傳、不錄影。</p>
+        <span class="go">PLAY</span>
+      </div>
+    </a>
+
+    <a class="card" data-cat="video" href="https://www.instagram.com/midnight_muxi/" target="_blank" rel="noopener">
+      <div class="thumb"><img id="thumb-night" alt="午夜怪談室"></div>
+      <div class="card-body">
+        <div class="card-meta"><span class="cat">影音</span><span>籌備中</span></div>
+        <h3>午夜怪談室</h3>
+        <p>都市傳說短影音。玉山小飛俠、人面魚、辛亥隧道……傳說與紀錄之間，今晚先講哪一個？</p>
+        <span class="go">INSTAGRAM</span>
+      </div>
+    </a>
+
+    <a class="card" data-cat="goal" href="goal/">
+      <div class="thumb typo goal"><span class="big">GOAL</span><span class="small">116 資訊上榜戰情入口</span></div>
+      <div class="card-body">
+        <div class="card-meta"><span class="cat">目標</span><span>2026.12.31</span></div>
+        <h3>GOAL 116 備考戰情室</h3>
+        <p>兩個考場、一個入口。高普考資訊處理與中華郵政資訊資安的衝刺基地。</p>
+        <span class="go">OPEN</span>
+      </div>
+    </a>
+
+    <a class="card" data-cat="goal" href="goal/infogov-116/">
+      <div class="thumb typo info"><span class="big">InfoGov</span><span class="small">116 高普考・地特 資訊處理</span></div>
+      <div class="card-body">
+        <div class="card-meta"><span class="cat">目標</span><span>2026.12.31</span></div>
+        <h3>InfoGov 116</h3>
+        <p>六個月必上學習計畫、全科精編講義、歷屆真題與申論擬答、通勤刷題。</p>
+        <span class="go">OPEN</span>
+      </div>
+    </a>
+
+    <a class="card" data-cat="goal" href="goal/postsec-116/">
+      <div class="thumb typo post"><span class="big">PostSec</span><span class="small">116 中華郵政 資訊與資安</span></div>
+      <div class="card-body">
+        <div class="card-meta"><span class="cat">目標</span><span>2026.12.31</span></div>
+        <h3>PostSec 116</h3>
+        <p>專業職（一）資訊與資安 80 天衝刺：郵政三法、金融科技、短文練筆與口試攻略。</p>
+        <span class="go">OPEN</span>
+      </div>
+    </a>
+
+  </div>
+</section>
+
+<section id="follow">
+  <div class="sec-head reveal"><span class="en">FOLLOW</span><span class="zh">追蹤我</span><span class="rule"></span></div>
+  <div class="links reveal">
+    <a class="link-row" href="https://www.instagram.com/midnight_muxi/" target="_blank" rel="noopener">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.2c3.2 0 3.6 0 4.9.1 3.3.1 4.8 1.7 4.9 4.9.1 1.3.1 1.6.1 4.8s0 3.6-.1 4.8c-.1 3.2-1.7 4.8-4.9 4.9-1.3.1-1.6.1-4.9.1s-3.6 0-4.8-.1c-3.3-.1-4.8-1.7-4.9-4.9C2.2 15.6 2.2 15.2 2.2 12s0-3.6.1-4.8C2.4 4 4 2.4 7.2 2.3 8.4 2.2 8.8 2.2 12 2.2zm0 3.1a6.7 6.7 0 1 0 0 13.4 6.7 6.7 0 0 0 0-13.4zm0 11a4.4 4.4 0 1 1 0-8.7 4.4 4.4 0 0 1 0 8.7zm6.9-11.3a1.6 1.6 0 1 0 0 3.1 1.6 1.6 0 0 0 0-3.1z"/></svg>
+      <span><span class="name">Instagram</span><br><span class="handle">@midnight_muxi</span></span>
+      <span class="arrow">→</span>
+    </a>
+    <a class="link-row" href="https://www.threads.com/@midnight_muxi" target="_blank" rel="noopener">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.9 19.2c-.1-.6-.2-1.6-.2-2.3l.5-2.1s-1.2.3-2.3-.7c-.9-.8-.9-2.1-.2-3.1.6-.9 1.7-1.2 2.9-.9l.7.2.4-1.6c.3-1.3 1.4-2.2 2.7-2.2 1.6 0 2.8 1.2 2.8 2.8 0 2-1.4 3.4-3.3 3.4-.9 0-1.6-.5-1.8-1.2l-.5 2c.6.5 1.4.8 2.3.8 3 0 5.3-2.3 5.3-5.5 0-2.9-2.2-5-5-5-2.4 0-4.4 1.6-5 3.9l-1.9-.5C7.3 5.6 9.5 4 12 4a8 8 0 1 1-8 8c0 .5 0 1 .1 1.5l-1.9.4A10 10 0 1 0 12 2z"/></svg>
+      <span><span class="name">Threads</span><br><span class="handle">@midnight_muxi</span></span>
+      <span class="arrow">→</span>
+    </a>
+    <a class="link-row" href="https://github.com/YHW4MyAgent" target="_blank" rel="noopener">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5A11.5 11.5 0 0 0 .5 12a11.5 11.5 0 0 0 7.9 10.9c.6.1.8-.2.8-.5v-2c-3.2.7-3.9-1.4-3.9-1.4-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.4-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.7.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 1.3.4.4.8 1.1.8 2.2v3.3c0 .3.2.6.8.5A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5z"/></svg>
+      <span><span class="name">GitHub</span><br><span class="handle">YHW4MyAgent</span></span>
+      <span class="arrow">→</span>
+    </a>
+  </div>
+</section>
+
+<footer>
+  <div class="flogo">MUSIE<span class="dot">．</span>沐禧</div>
+  <p>© 2026 MUSIE．沐禧 — MIDNIGHT MUXI</p>
+</footer>
+
+<script src="assets/photos.js"></script>
+<script>
+(function(){
+  var P = window.MUSIE_PHOTOS || {};
+  var hero = document.getElementById('hero');
+  var order = ['night','cafe','books','sea'];
+  var slides = order.map(function(k, i){
+    var d = document.createElement('div');
+    d.className = 'slide' + (i === 0 ? ' on' : '');
+    var img = document.createElement('img');
+    img.src = P[k] || ''; img.alt = '沐禧';
+    if (i > 0) img.loading = 'lazy';
+    d.appendChild(img);
+    hero.insertBefore(d, hero.firstChild);
+    return d;
+  });
+  var dotsBox = document.getElementById('dots');
+  var cur = document.getElementById('cur');
+  var idx = 0, timer = null;
+  var dots = order.map(function(_, i){
+    var b = document.createElement('button');
+    b.setAttribute('aria-label', '照片 ' + (i + 1));
+    if (i === 0) b.className = 'on';
+    b.addEventListener('click', function(){ go(i); restart(); });
+    dotsBox.appendChild(b);
+    return b;
+  });
+  function go(i){
+    slides[idx].classList.remove('on'); dots[idx].classList.remove('on');
+    idx = i;
+    slides[idx].classList.add('on'); dots[idx].classList.add('on');
+    cur.textContent = '0' + (idx + 1);
+  }
+  function restart(){
+    clearInterval(timer);
+    timer = setInterval(function(){ go((idx + 1) % slides.length); }, 5200);
+  }
+  restart();
+
+  document.getElementById('avatar').src = P.avatar || '';
+  document.getElementById('thumb-mona').src = P.mona || '';
+  document.getElementById('thumb-night').src = P.night || '';
+
+  var header = document.getElementById('header');
+  addEventListener('scroll', function(){
+    header.classList.toggle('scrolled', scrollY > innerHeight * 0.72);
+  }, {passive:true});
+
+  var tabs = document.querySelectorAll('#tabs button');
+  var cards = document.querySelectorAll('#grid .card');
+  tabs.forEach(function(t){
+    t.addEventListener('click', function(){
+      tabs.forEach(function(x){ x.classList.remove('on'); });
+      t.classList.add('on');
+      var cat = t.dataset.cat;
+      cards.forEach(function(c){
+        c.classList.toggle('hide', cat !== 'all' && c.dataset.cat !== cat);
+      });
+    });
+  });
+
+  var io = new IntersectionObserver(function(es){
+    es.forEach(function(e){ if (e.isIntersecting){ e.target.classList.add('in'); io.unobserve(e.target); } });
+  }, {threshold:.12});
+  document.querySelectorAll('.reveal').forEach(function(el){ io.observe(el); });
+})();
+</script>
 </body>
 </html>
