@@ -1,5 +1,5 @@
 "use strict";
-/* 蒙娜麗莎不能笑 — 一分鐘挑戰 v0.7.1
+/* 蒙娜麗莎不能笑 — 一分鐘挑戰 v0.8.0
    相機畫面只在本裝置運算，不上傳、不錄影、不存照片。 */
 const $ = (id) => document.getElementById(id);
 const canvas = $("stage"), ctx = canvas.getContext("2d");
@@ -70,7 +70,7 @@ const state = {
   proximity: 0, smile: 0, health: 100, elapsed: 0,
   baseline: 0, calibSamples: [], calibEnds: 0,
   caughtUntil: 0, showStartedAt: 0,
-  faceSeenAt: 0, startedAt: 0, blinkAt: 2000, blinkUntil: 0,
+  faceSeenAt: 0, startedAt: 0, pausedAccum: 0, pauseStartedAt: 0, blinkAt: 2000, blinkUntil: 0,
   stream: null, landmarker: null, detecting: false, lastDetect: 0
 };
 PARAM_KEYS.forEach(k => { state.params[k] = 0; state.target[k] = 0; });
@@ -282,11 +282,11 @@ function render(now) {
 }
 
 
-/* ---------- Für Elise on a school kid's recorder (v0.7.1) ----------
+/* ---------- Für Elise on a school kid's recorder (v0.8.0) ----------
    Yi-hen: the synthesised piano sounded muffled (that was the stacked
    lowpass + generated reverb + octave doubling, not the camera or the
    network), so the whole minute is now one kid blowing a recorder --
-   dry, clean, mostly fundamental, no breath/air sounds (v0.7.1) --
+   dry, clean, mostly fundamental, no breath/air sounds --
    playing the same Für Elise for a full continuous 60 seconds,
    tempo following the choreography, with restrained random mistakes
    (out of tune, timing wobbles, overblown squeaks)
@@ -299,6 +299,7 @@ function render(now) {
 const Music = (() => {
   let ctx = null, master = null, nodes = [], playing = false;
   let pendingStart = false, fallbackArmed = false;
+  let plan = null, planIdx = 0, baseT = 0;
   function ensure() {
     if (!ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -336,21 +337,36 @@ const Music = (() => {
   }
   function stop() {
     nodes.forEach(n => { try { n.stop(); } catch (e) {} });
-    nodes = []; playing = false; pendingStart = false;
+    nodes = []; playing = false; pendingStart = false; plan = null; planIdx = 0;
   }
+  /* v0.8.0: schedule ahead against GAME elapsed, not all upfront on
+     AudioContext time. v0.7.1 scheduled the whole minute at once
+     while the game clock advanced by capped frame dt, so at low
+     frame rates (camera + detection) the music finished ~12s before
+     the game did. Now the game clock is wall-clock and notes are
+     rendered ~2.5s ahead of elapsed; pause suspends the context. */
   function start() {
     if (!ensure()) return;
     if (ctx.state !== "running") { pendingStart = true; armFallback(); return; }
     stop(); playing = true;
-    const T = ctx.currentTime + 0.08;
     const cues = [];
     let prevExpr = "";
     for (let ct = 0; ct < 57; ct += 0.05) {
       const expr = SmileLogic.timelineAt(ct).expr;
       if (expr !== prevExpr) { cues.push({ t: Math.round(ct * 100) / 100, expr }); prevExpr = expr; }
     }
-    const plan = MusicLogic.schedule(Math.random, cues);
-    plan.notes.forEach(ev => note(ev, T));
+    plan = MusicLogic.schedule(Math.random, cues).notes
+      .slice().sort((a, b) => a.t - b.t);
+    planIdx = 0;
+    baseT = ctx.currentTime + 0.08;
+    scheduleAhead(0);
+  }
+  function scheduleAhead(elapsed) {
+    if (!playing || !plan || !ctx) return;
+    while (planIdx < plan.length && plan[planIdx].t <= elapsed + 2.5) {
+      note(plan[planIdx], baseT);
+      planIdx++;
+    }
   }
   function sting(kind) {
     if (!ensure()) return;
@@ -360,7 +376,7 @@ const Music = (() => {
     MusicLogic.sting(kind, Math.random).forEach(ev => note(ev, T));
   }
   return {
-    unlock: ensure, start, stop, sting,
+    unlock: ensure, start, stop, sting, scheduleAhead,
     get playing() { return playing; },
     suspend() { if (ctx && playing) ctx.suspend(); },
     resume() { if (ctx && playing) ctx.resume(); }
@@ -374,6 +390,9 @@ function tick(now) {
   if (state.mode === "show") {
     if (state.fixedExpr) return;
     const t = ((now - state.showStartedAt) / 1000) % SmileLogic.GAME_SECONDS;
+    if (state.showT != null && t < state.showT) Music.start(); // loop restart
+    state.showT = t;
+    Music.scheduleAhead(t);
     driveTimeline(t, now);
     timerEl.textContent = "剩 " + Math.ceil(SmileLogic.GAME_SECONDS - t) + " 秒";
     return;
@@ -385,6 +404,7 @@ function tick(now) {
     if (now >= state.calibEnds) {
       state.baseline = Math.min(0.35, SmileLogic.median(state.calibSamples));
       state.phase = "playing"; state.startedAt = now; state.elapsed = 0;
+      state.pausedAccum = 0; state.pauseStartedAt = 0;
       state.health = 100; state.expr = "";
       statusEl.textContent = "一分鐘挑戰開始，撐住不要笑！";
       Music.start();
@@ -394,14 +414,20 @@ function tick(now) {
   if (state.phase !== "playing" && state.phase !== "paused") return;
   const faceFresh = now - state.faceSeenAt < 900;
   if (!faceFresh && state.phase === "playing") {
-    state.phase = "paused"; setExpression("waiting"); Music.suspend();
+    state.phase = "paused"; state.pauseStartedAt = now;
+    setExpression("waiting"); Music.suspend();
     statusEl.textContent = "偵測不到臉，遊戲暫停——回來面對蒙娜麗莎。";
   } else if (faceFresh && state.phase === "paused") {
-    state.phase = "playing"; state.expr = ""; Music.resume();
+    state.phase = "playing"; state.expr = "";
+    state.pausedAccum += now - state.pauseStartedAt;
+    Music.resume();
     statusEl.textContent = "回來了。繼續撐住！";
   }
   if (state.phase !== "playing") return;
-  state.elapsed += dt;
+  /* Wall-clock elapsed (v0.8.0): frame-dt accumulation lagged real
+     time below 10fps, desyncing game end from the music. */
+  state.elapsed = (now - state.startedAt - state.pausedAccum) / 1000;
+  Music.scheduleAhead(state.elapsed);
   const remain = Math.max(0, SmileLogic.GAME_SECONDS - state.elapsed);
   timerEl.textContent = "剩 " + Math.ceil(remain) + " 秒";
   if (state.elapsed >= SmileLogic.GAME_SECONDS) { gameWin(); return; }
@@ -518,7 +544,7 @@ function startShow() {
   overlay.classList.add("hidden");
   $("pipHint").textContent = "表情秀模式";
   state.mode = "show"; state.phase = "intro";
-  state.showStartedAt = performance.now(); state.expr = "";
+  state.showStartedAt = performance.now(); state.showT = 0; state.expr = "";
   setExpression("serious");
   statusEl.textContent = "表情秀模式：一分鐘編排循環，移動滑鼠或手指她的眼睛會跟著你。";
 }
