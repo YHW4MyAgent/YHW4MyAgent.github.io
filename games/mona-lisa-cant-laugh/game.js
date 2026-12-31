@@ -1,5 +1,5 @@
 "use strict";
-/* 蒙娜麗莎不能笑 — 一分鐘挑戰 v0.5.0
+/* 蒙娜麗莎不能笑 — 一分鐘挑戰 v0.6.0
    相機畫面只在本裝置運算，不上傳、不錄影、不存照片。 */
 const $ = (id) => document.getElementById(id);
 const canvas = $("stage"), ctx = canvas.getContext("2d");
@@ -282,18 +282,21 @@ function render(now) {
 }
 
 
-/* ---------- Für Elise, one piano piece for the whole minute ----------
-   Yi-hen: a single piece from start to finish, piano voice, only the
-   tempo/intensity follows the choreography. Beethoven's Für Elise
-   (public domain) fits Mona Lisa -- elegant, instantly recognisable,
-   and its repeating motif takes acceleration well. Synthesised piano:
-   harmonic stack with exponential decay, velocity-shaped lowpass and a
-   generated-impulse reverb for pedal feel. No audio files, no on/off
-   switch: pressing start (or entering the showcase) is the user
-   gesture that unlocks AudioContext, and playback auto-starts with
-   the game. If the browser still blocks it, the first touch retries. */
+/* ---------- Für Elise on a school kid's recorder (v0.6.0) ----------
+   Yi-hen: the synthesised piano sounded muffled (that was the stacked
+   lowpass + generated reverb + octave doubling, not the camera or the
+   network), so the whole minute is now one kid blowing a recorder --
+   dry, breathy, mostly fundamental -- playing the same Für Elise,
+   tempo following the choreography, with restrained random mistakes
+   (out of tune, timing wobbles, overblown squeaks, audible breaths)
+   that multiply as the tempo runs away. Scheduling/mistake logic is
+   pure and unit-tested in music-logic.js; this block only renders.
+   No audio files, no on/off switch: pressing start (or entering the
+   showcase) is the user gesture that unlocks AudioContext, playback
+   auto-starts with the game, and the first touch retries if the
+   browser still blocks it. */
 const Music = (() => {
-  let ctx = null, master = null, wet = null, nodes = [], playing = false;
+  let ctx = null, master = null, noiseBuf = null, nodes = [], playing = false;
   let pendingStart = false, fallbackArmed = false;
   const mf = m => 440 * Math.pow(2, (m - 69) / 12);
   function ensure() {
@@ -301,21 +304,16 @@ const Music = (() => {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return false;
       ctx = new AC();
-      master = ctx.createGain(); master.gain.value = 0.5;
+      master = ctx.createGain(); master.gain.value = 0.55;
       const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -18; comp.ratio.value = 8;
+      comp.attack.value = 0.003; comp.release.value = 0.18;
       master.connect(comp); comp.connect(ctx.destination);
-      // Pedal reverb: short generated stereo impulse.
-      const conv = ctx.createConvolver();
-      const len = Math.floor(ctx.sampleRate * 1.8);
-      const buf = ctx.createBuffer(2, len, ctx.sampleRate);
-      for (let ch = 0; ch < 2; ch++) {
-        const d = buf.getChannelData(ch);
-        for (let i = 0; i < len; i++)
-          d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
-      }
-      conv.buffer = buf;
-      wet = ctx.createGain(); wet.gain.value = 0.22;
-      wet.connect(conv); conv.connect(master);
+      // Shared white-noise buffer for breath/chiff (no reverb: dry).
+      const len = ctx.sampleRate;
+      noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     }
     if (ctx.state === "suspended") {
       const p = ctx.resume();
@@ -335,51 +333,58 @@ const Music = (() => {
     window.addEventListener("pointerdown", retry, { once: true });
     window.addEventListener("touchend", retry, { once: true });
   }
-  /* One piano note: harmonics decaying at different rates, brighter
-     when struck harder. */
-  function note(midi, t, dur, vel) {
-    const f0 = mf(midi);
+  /* Breath noise: band-passed air, used for phrase breaths and the
+     chiff at each note attack. */
+  function breath(t, dur, vel, freq) {
+    const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass"; bp.frequency.value = freq || 2100; bp.Q.value = 0.7;
     const g = ctx.createGain();
-    const filt = ctx.createBiquadFilter();
-    filt.type = "lowpass";
-    filt.frequency.value = 900 + vel * 5200;
     g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(vel, t + 0.004);
-    g.gain.exponentialRampToValueAtTime(Math.max(0.0008, vel * 0.28), t + 0.28);
-    g.gain.exponentialRampToValueAtTime(0.0008, t + Math.max(dur, 0.9));
-    filt.connect(g); g.connect(master); g.connect(wet);
-    [[1, 1], [2, 0.42], [3, 0.16], [4, 0.06]].forEach(([mult, amp]) => {
+    g.gain.linearRampToValueAtTime(vel, t + Math.min(0.05, dur * 0.4));
+    g.gain.linearRampToValueAtTime(0, t + dur);
+    src.connect(bp); bp.connect(g); g.connect(master);
+    src.start(t); src.stop(t + dur + 0.05);
+    nodes.push(src);
+  }
+  /* One recorder note: near-sine fundamental, faint 2nd/3rd harmonics,
+     breath chiff on the attack, slightly unsteady vibrato, pitch from
+     the planned cents offset. Overblown notes chirp sharp, jump an
+     octave partial and squeak -- but velocity is capped in the plan
+     and the compressor keeps it from hurting. */
+  function note(ev, T) {
+    const t = T + ev.t, dur = ev.dur, vel = ev.vel;
+    const f0 = mf(ev.midi);
+    const over = ev.kind === "overblow";
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vel, t + 0.03);
+    g.gain.setValueAtTime(vel, t + Math.max(0.03, dur - 0.05));
+    g.gain.linearRampToValueAtTime(0, t + dur + 0.04);
+    g.connect(master);
+    // Unsteady kid vibrato, fading in on longer notes.
+    const lfo = ctx.createOscillator(), lfoG = ctx.createGain();
+    lfo.frequency.value = 4.6 + Math.random() * 1.2;
+    lfoG.gain.setValueAtTime(0, t);
+    lfoG.gain.linearRampToValueAtTime(7, t + Math.min(0.35, dur));
+    lfo.connect(lfoG); lfo.start(t); lfo.stop(t + dur + 0.1);
+    nodes.push(lfo);
+    const partials = over
+      ? [[1, 1], [2, 0.55], [3, 0.18]]
+      : [[1, 1], [2, 0.13], [3, 0.045]];
+    partials.forEach(([mult, amp]) => {
       const o = ctx.createOscillator(), og = ctx.createGain();
       o.type = "sine"; o.frequency.value = f0 * mult;
+      o.detune.setValueAtTime(ev.cents, t);
+      if (over) o.detune.linearRampToValueAtTime(ev.cents + 90, t + Math.min(0.12, dur));
+      else o.detune.linearRampToValueAtTime(ev.cents * 0.6, t + dur); // settles a bit
+      lfoG.connect(o.detune);
       og.gain.value = amp;
-      o.connect(og); og.connect(filt);
-      o.start(t); o.stop(t + Math.max(dur, 0.9) + 0.1);
+      o.connect(og); og.connect(g);
+      o.start(t); o.stop(t + dur + 0.1);
       nodes.push(o);
     });
-  }
-  /* Für Elise opening, [midi, length in eighth-note units]. The motif
-     repeats for the whole minute; only step duration, velocity and
-     density change with the choreography phase. */
-  const THEME = [
-    [76,.5],[75,.5],[76,.5],[75,.5],[76,.5],[71,.5],[74,.5],[72,.5],
-    [69,1],[0,.5],[60,.5],[64,.5],[69,.5],
-    [71,1],[0,.5],[64,.5],[68,.5],[71,.5],
-    [72,1],[0,.5],[64,.5],[76,.5],[75,.5],
-    [76,.5],[75,.5],[76,.5],[71,.5],[74,.5],[72,.5],
-    [69,1],[0,.5],[60,.5],[64,.5],[69,.5],
-    [71,1],[0,.5],[64,.5],[72,.5],[71,.5],[69,1.5]
-  ];
-  const BASS = [45, 52, 57, 52, 44, 52, 56, 52]; // Am / E arpeggio roots
-  /* Tempo map against game elapsed seconds: [until, eighthSec, vel, dense] */
-  const TEMPO = [
-    [3, 0.34, 0.16, 0],    // calm opening
-    [23, 0.27, 0.20, 0],   // basic emotions, easing faster (per-repeat below)
-    [39, 0.20, 0.24, 1],   // advanced faces
-    [57, 0.155, 0.28, 2]   // fast, high, octave-doubled
-  ];
-  function tempoAt(sec) {
-    for (const row of TEMPO) if (sec < row[0]) return row;
-    return TEMPO[TEMPO.length - 1];
+    breath(t, Math.min(0.09, dur), vel * (over ? 0.35 : 0.10), over ? 3200 : 2400);
   }
   function stop() {
     nodes.forEach(n => { try { n.stop(); } catch (e) {} });
@@ -390,48 +395,16 @@ const Music = (() => {
     if (ctx.state !== "running") { pendingStart = true; armFallback(); return; }
     stop(); playing = true;
     const T = ctx.currentTime + 0.08;
-    let t = 0, bassIdx = 0; // seconds into the game timeline
-    while (t < 57) {
-      for (const [midi, units] of THEME) {
-        if (t >= 57) break;
-        const [, step, vel, dense] = tempoAt(t);
-        // Gentle accelerando inside the basic phase.
-        const ease = t >= 3 && t < 23 ? 1 - (t - 3) / 20 * 0.18 : 1;
-        const dur = units * step * ease;
-        if (midi) {
-          note(midi, T + t, dur * 2.2, vel);
-          if (dense >= 2) note(midi + 12, T + t, dur * 1.6, vel * 0.45);
-          if (dense >= 1 && units >= 1) note(midi - 12, T + t, dur * 2.4, vel * 0.5);
-        }
-        t += dur;
-      }
-      // Left-hand arpeggio under each theme repeat (denser later).
-      const [, step, vel, dense] = tempoAt(Math.min(t, 56.9));
-      const span = THEME.reduce((s, n) => s + n[1], 0) * step;
-      const bassStep = dense >= 1 ? step * 1.5 : step * 3;
-      for (let bt = t - span; bt < t && bt < 57; bt += bassStep) {
-        if (bt >= 0) note(BASS[bassIdx++ % BASS.length], T + bt, bassStep * 2.6, vel * 0.55);
-      }
-    }
-    /* 57-60s steady face: motif slows to a halt on a held suspense
-       note, then silence -- the contrast is the joke. */
-    note(76, T + 57.0, 1.2, 0.20);
-    note(75, T + 57.55, 1.2, 0.18);
-    note(76, T + 58.15, 2.4, 0.22);
-    note(45, T + 58.15, 2.6, 0.14);
+    const plan = MusicLogic.schedule(Math.random);
+    plan.notes.forEach(ev => note(ev, T));
+    plan.breaths.forEach(b => breath(T + b.t, b.dur, b.vel * 0.14));
   }
   function sting(kind) {
     if (!ensure()) return;
     if (ctx.state !== "running") { armFallback(); return; }
     stop();
     const T = ctx.currentTime + 0.05;
-    if (kind === "lose") { // motif droops down, smug final pluck
-      [[76,0],[75,.22],[71,.44],[69,.78]].forEach(([m, dt]) => note(m, T + dt, 0.9, 0.20));
-      note(57, T + 1.25, 1.2, 0.18); note(64, T + 1.25, 1.2, 0.12);
-    } else { // win: motif resolves brightly upward
-      [[69,0],[71,.16],[72,.32],[76,.48],[81,.72]].forEach(([m, dt]) => note(m, T + dt, 1.1, 0.20));
-      note(45, T, 1.6, 0.13); note(57, T + 0.72, 1.4, 0.12);
-    }
+    MusicLogic.sting(kind, Math.random).forEach(ev => note(ev, T));
   }
   return {
     unlock: ensure, start, stop, sting,

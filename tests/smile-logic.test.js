@@ -52,3 +52,72 @@ assert.strictEqual(S.timelineAt(57).expr, "steady");
 assert.strictEqual(S.timelineAt(59.9).expr, "steady");
 assert.strictEqual(S.timelineAt(59.9).phase, "finale");
 console.log("timeline tests passed");
+
+// v0.6.0 recorder music: Für Elise tempo map + restrained kid mistakes.
+// Seeded RNG, many simulated minutes, rates must stay in design range.
+const M = require("../games/mona-lisa-cant-laugh/music-logic.js");
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let x = Math.imul(a ^ (a >>> 15), 1 | a);
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+}
+// Tempo map: eighth-note step strictly shrinks across phases.
+assert.deepStrictEqual(M.TEMPO.map(r => r[0]), [3, 23, 39, 57]);
+for (let i = 1; i < M.TEMPO.length; i++)
+  assert.ok(M.TEMPO[i][1] < M.TEMPO[i - 1][1], "tempo accelerates");
+assert.strictEqual(M.tempoAt(0)[1], 0.34);
+assert.strictEqual(M.tempoAt(56.9)[1], 0.155);
+assert.strictEqual(M.phaseAt(57), "finale");
+
+const design = { intro: 0.04, basic: 0.08, advanced: 0.14, fast: 0.22 };
+const counts = {}, mistakes = {}, kinds = { pitch: 0, timing: 0, overblow: 0 };
+let breathTotal = 0, maxVel = 0;
+for (let run = 0; run < 300; run++) {
+  const plan = M.schedule(mulberry32(1000 + run));
+  assert.ok(plan.notes.length > 150, "full minute of notes");
+  breathTotal += plan.breaths.length;
+  for (const b of plan.breaths) assert.ok(b.t >= 0 && b.dur > 0 && b.vel <= 0.85);
+  for (const n of plan.notes) {
+    assert.ok(n.t >= 0 && n.t < 60, "note inside the minute");
+    assert.ok(n.vel <= M.MAX_VEL, "velocity capped, no ear-splitting squeak");
+    assert.ok(n.dur > 0);
+    maxVel = Math.max(maxVel, n.vel);
+    if (n.phase === "finale") continue;
+    counts[n.phase] = (counts[n.phase] || 0) + 1;
+    if (n.kind !== "clean") {
+      mistakes[n.phase] = (mistakes[n.phase] || 0) + 1;
+      kinds[n.kind]++;
+      if (n.kind === "pitch")
+        assert.ok(Math.abs(n.cents) >= 30 && Math.abs(n.cents) <= 80, "pitch off by 30-80 cents");
+      if (n.kind === "overblow")
+        assert.ok(n.cents >= 60 && n.cents <= 140, "overblow jumps sharp");
+    } else assert.strictEqual(n.cents, 0, "clean notes in tune");
+  }
+  // Finale: held suspense note ends the minute, then silence.
+  const fin = plan.notes.filter(n => n.phase === "finale");
+  assert.strictEqual(fin.length, 3);
+  assert.strictEqual(fin[0].t, 57);
+  assert.ok(fin[2].t + fin[2].dur <= 60);
+}
+for (const phase of Object.keys(design)) {
+  const rate = (mistakes[phase] || 0) / counts[phase];
+  assert.ok(Math.abs(rate - design[phase]) < 0.025,
+    phase + " mistake rate " + rate.toFixed(3) + " near design " + design[phase]);
+}
+const totalMistakes = kinds.pitch + kinds.timing + kinds.overblow;
+assert.ok(kinds.pitch > kinds.timing && kinds.timing > kinds.overblow,
+  "pitch most common, overblow rarest");
+assert.ok(breathTotal / 300 >= 8, "audible breaths every run");
+console.log("music-logic tests passed (mistake rates:",
+  Object.keys(design).map(p => p + "=" + ((mistakes[p] || 0) / counts[p]).toFixed(3)).join(" "),
+  "| kinds:", JSON.stringify(kinds), "| breaths/run:", (breathTotal / 300).toFixed(1),
+  "| maxVel:", maxVel.toFixed(2) + ")");
+// Stings stay in the recorder voice and inside caps.
+for (const kind of ["lose", "win"]) {
+  const s = M.sting(kind, mulberry32(7));
+  assert.ok(s.length >= 4 && s.every(n => n.vel <= M.MAX_VEL && n.dur > 0));
+}
+console.log("sting tests passed");
