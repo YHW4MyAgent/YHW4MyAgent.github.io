@@ -78,7 +78,7 @@ for (const c of S.CLOSEUPS)
   assert.strictEqual(S.timelineAt(c.start + c.dur / 2).filter, c.filter);
 // Realistic accessories/makeup rotate with the close-ups too.
 assert.deepStrictEqual(S.CLOSEUPS.map(c => c.accessory),
-  ["heart", "makeup", "sleepmask", "rednose", "round", "spiral"]);
+  ["heart", "makeup", "sleepmask", "mole", "round", "spiral"]);
 for (const c of S.CLOSEUPS)
   assert.strictEqual(S.timelineAt(c.start + c.dur / 2).accessory, c.accessory);
 assert.strictEqual(S.timelineAt(10).accessory, null);
@@ -317,4 +317,44 @@ for (const t of [0.2, 0.4, 0.6])
   assert.ok(harm > fund * 0.02, "formant harmonics present (voice, not sine)");
   console.log("tenor-voice tests passed (sustain ratio:", (l/e).toFixed(3),
     "| 4th harmonic/fundamental power:", (harm/fund).toFixed(3) + ")");
+}
+
+
+// v0.11.0 lose rules: smile continuously >2s, or no face 5s.
+{
+  let j = S.createJudge();
+  assert.strictEqual(S.updateJudge(j, 1.9, true, true), null);
+  assert.strictEqual(S.updateJudge(j, 0.2, true, true), "smile");
+  // Interrupted smile resets the clock.
+  j = S.createJudge();
+  S.updateJudge(j, 1.9, true, true);
+  S.updateJudge(j, 0.1, false, true);
+  assert.strictEqual(S.updateJudge(j, 1.9, true, true), null);
+  // No face: 4.9s survives, 5s loses; face returning resets.
+  j = S.createJudge();
+  assert.strictEqual(S.updateJudge(j, 4.9, false, false), null);
+  S.updateJudge(j, 0.1, false, true);
+  assert.strictEqual(S.updateJudge(j, 4.9, false, false), null);
+  assert.strictEqual(S.updateJudge(j, 0.2, false, false), "noface");
+  console.log("judge tests passed");
+}
+
+// v0.11.0 i18n: browser-language picking + complete string tables.
+{
+  const I = require("../games/mona-lisa-cant-laugh/i18n.js");
+  assert.strictEqual(I.pickLang(["zh-TW"]), "zh-Hant");
+  assert.strictEqual(I.pickLang(["zh-Hans-CN"]), "zh-Hans");
+  assert.strictEqual(I.pickLang(["en-US"]), "en");
+  assert.strictEqual(I.pickLang(["ja"]), "ja");
+  assert.strictEqual(I.pickLang(["ko-KR"]), "ko");
+  assert.strictEqual(I.pickLang(["fr-FR", "ja-JP"]), "ja");
+  assert.strictEqual(I.pickLang(["fr-FR"]), "en");
+  const keys = Object.keys(I.STRINGS["zh-Hant"]).sort();
+  for (const lang of Object.keys(I.STRINGS)) {
+    assert.deepStrictEqual(Object.keys(I.STRINGS[lang]).sort(), keys, lang + " complete");
+    assert.strictEqual(I.STRINGS[lang].taunts.length, 5, lang + " taunts");
+    assert.ok(I.STRINGS[lang].modalBody.includes("MediaPipe"), lang + " modal mentions MediaPipe");
+  }
+  assert.notStrictEqual(I.tauntFor("zh-Hant", 3), I.tauntFor("zh-Hant", 50));
+  console.log("i18n tests passed");
 }

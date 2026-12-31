@@ -1,11 +1,28 @@
 "use strict";
-/* 蒙娜麗莎不能笑 — 一分鐘挑戰 v0.10.1
+/* 蒙娜麗莎不能笑 — 一分鐘挑戰 v0.11.0
    相機畫面只在本裝置運算，不上傳、不錄影、不存照片。 */
 const $ = (id) => document.getElementById(id);
 const canvas = $("stage"), ctx = canvas.getContext("2d");
-const video = $("pip"), statusEl = $("status");
-const smileFill = $("smileFill"), healthFill = $("healthFill"), timerEl = $("timer");
-const overlay = $("overlay"), overlayTitle = $("overlayTitle"), overlayText = $("overlayText");
+const video = $("pip"), statusEl = $("status"), frameEl = $("frame");
+const timerEl = $("timer"), timeFill = $("timeFill");
+const titleWrap = $("titleWrap"), hud = $("hud"), resultEl = $("result");
+const modal = $("modal");
+/* v0.11.0 i18n: language follows the browser (?lang= overrides, for
+   testing/screenshots). All UI copy comes from i18n.js. */
+const LANG = GameI18n.pickLang(
+  new URLSearchParams(location.search).get("lang") || navigator.languages || navigator.language);
+const T = GameI18n.STRINGS[LANG];
+document.documentElement.lang = LANG;
+document.title = T.title;
+$("gameTitle").textContent = T.title;
+$("playBtn").textContent = T.play;
+$("modalTitle").textContent = T.modalTitle;
+$("modalBody").textContent = T.modalBody;
+$("exitBtn").textContent = T.exit;
+$("startBtn").textContent = T.start;
+$("againBtn").textContent = T.playAgain;
+$("credit").textContent = T.credit;
+timerEl.textContent = GameI18n.fmt(T.remain, 60);
 const W = canvas.width, H = canvas.height;
 
 // Landmarks on the cropped painting (normalized), measured from the source image.
@@ -58,9 +75,13 @@ const EXPRESSIONS = {
   /* "Mosaic" scrunched face (Yi-hen reference): eyes squeezed to slits,
      brows crushed to centre, nose wrinkled, cheeks puffed, lips pushed
      out and shifted to one side, chin tucked -- whole face bunched up. */
-  mosaic:     { label: "馬賽克臉", p: { mosaic: 1, browFurrow: 1, noseScrunch: 1, pout: 1, cheek: 0.8, squint: 0.6 } }
+  mosaic:     { label: "馬賽克臉", p: { mosaic: 1, browFurrow: 1, noseScrunch: 1, pout: 1, cheek: 0.8, squint: 0.6 } },
+  /* Win face (Yi-hen reference photo): brows pressed low in a glare,
+     lips tightly pursed and downturned, chin wrinkled up -- the
+     sore-loser face she makes when the player survives 60s. */
+  grudge:     { label: "不甘心臭臉", p: { grudge: 1, browFurrow: 1, anger: 0.55, squint: 0.3, noseScrunch: 0.45, pout: 0.55 } }
 };
-const PARAM_KEYS = ["browOne","browRaise","browFurrow","squint","eyeWide","mouthOpen","pout","cheek","suppress","zoom","closeup","filterEyes","filterMouth","filterNose","filterSqueeze","filterStretch","filterSquash","accessory","noseScrunch","grin","tilt","anger","laugh","sad","fear","asym","eyeRoll","kiss","sour","steady","smug","mosaic"];
+const PARAM_KEYS = ["browOne","browRaise","browFurrow","squint","eyeWide","mouthOpen","pout","cheek","suppress","zoom","closeup","filterEyes","filterMouth","filterNose","filterSqueeze","filterStretch","filterSquash","accessory","noseScrunch","grin","tilt","anger","laugh","sad","fear","asym","eyeRoll","kiss","sour","steady","smug","mosaic","grudge"];
 
 const state = {
   mode: "idle",            // idle | show | camera
@@ -169,13 +190,17 @@ function buildControls(p, blink, now) {
   add(LM.nose.x, LM.nose.y, 34, 0, -6 * p.noseScrunch);
   // Forehead / chin pull toward centre when the whole face scrunches.
   add(0.5, 0.30, 110, 0, 7 * p.anger + 9 * p.sour);
-  add(0.5, 0.72, 90, 0, -7 * p.anger + 5 * p.sad - 10 * p.sour - 9 * p.mosaic - 8 * p.steady);
+  add(0.5, 0.72, 90, 0, -7 * p.anger + 5 * p.sad - 10 * p.sour - 9 * p.mosaic - 8 * p.steady - 16 * p.grudge);
+  // Grudge chin: lower lip + chin pad pushed up and wrinkled.
+  add(LM.mouth.x, 0.655, 40, 0, -13 * p.grudge);
+  add(0.462, 0.685, 30, 3 * p.grudge, -9 * p.grudge);
+  add(0.538, 0.685, 30, -3 * p.grudge, -9 * p.grudge);
   // Mouth. open drives the jaw; corners carry grin/laugh/sad/anger/pout.
   const open = Math.max(p.mouthOpen, p.laugh * 0.38);
     for (const [corner, side] of [[LM.mouthL, -1], [LM.mouthR, 1]]) {
     add(corner.x, corner.y, 44,
-        side * (p.grin * 11 + p.laugh * 15 + p.smug * 18 + p.fear * 7) - side * (p.pout * 27 + p.sad * 4 + p.sour * 8) + p.mosaic * 9,
-        -(p.grin * 11 + p.laugh * 19 + p.smug * 23) + p.sad * 23 + p.anger * 13 + p.pout * 4 + p.steady * (side < 0 ? 7 : 2));
+        side * (p.grin * 11 + p.laugh * 15 + p.smug * 18 + p.fear * 7) - side * (p.pout * 27 + p.sad * 4 + p.sour * 8 + p.grudge * 10) + p.mosaic * 9,
+        -(p.grin * 11 + p.laugh * 19 + p.smug * 23) + p.sad * 23 + p.anger * 13 + p.pout * 4 + p.steady * (side < 0 ? 7 : 2) + p.grudge * 17);
     // Skin beside the mouth follows the corners (no isolated lip blob).
     add(corner.x + side * 0.055, corner.y - 0.012, 52,
         side * (p.grin * 6 + p.laugh * 8 + p.smug * 9) - side * p.pout * 13,
@@ -458,16 +483,32 @@ function drawAccessory(p, warp) {
     lg.addColorStop(1, "rgba(170,35,65,0)");
     ctx.fillStyle = lg;
     ctx.beginPath(); ctx.ellipse(mx, my, 50, 20, 0, 0, Math.PI * 2); ctx.fill();
-  } else if (state.accessory === "rednose") {
-    shadow(18, 9);
-    const g = ctx.createRadialGradient(nose.x - 12, nose.y - 13, 4, nose.x, nose.y, 36);
-    g.addColorStop(0, "#ff8a7a"); g.addColorStop(0.35, "#e83a30");
-    g.addColorStop(0.8, "#b81d1d"); g.addColorStop(1, "#7d1010");
+  } else if (state.accessory === "mole") {
+    /* v0.11.0 (Yi-hen): red nose never landed right -- replaced by a
+       very conspicuous mole on her philtrum, with one hair growing
+       out of it. Anchored between nose and mouth, rides the warp. */
+    const philtrum = anchor(0.500, 0.591);
+    const mx = philtrum.x, my = philtrum.y;
+    shadow(8, 4);
+    const g = ctx.createRadialGradient(mx - 4, my - 5, 2, mx, my, 17);
+    g.addColorStop(0, "#6b4a33"); g.addColorStop(0.45, "#3d2718");
+    g.addColorStop(0.85, "#241407"); g.addColorStop(1, "#170c03");
     ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(nose.x, nose.y, 34, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(mx, my, 12, 9, 0.15, 0, Math.PI * 2); ctx.fill();
     noShadow();
-    ctx.beginPath(); ctx.ellipse(nose.x - 12, nose.y - 14, 10, 6, -0.6, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(255,255,255,0.75)"; ctx.fill();
+    ctx.beginPath(); ctx.ellipse(mx - 5, my - 6, 4.5, 3, -0.5, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255,235,210,0.55)"; ctx.fill();
+    // the one proud hair, curving up out of the mole
+    ctx.strokeStyle = "rgba(28,18,10,0.95)"; ctx.lineWidth = 3.4; ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(mx + 2, my - 9);
+    ctx.quadraticCurveTo(mx + 7, my - 24, mx + 17, my - 31);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(120,90,60,0.6)"; ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(mx + 3, my - 10);
+    ctx.quadraticCurveTo(mx + 8, my - 24, mx + 17, my - 31);
+    ctx.stroke();
   }
   ctx.restore();
 }
@@ -644,8 +685,22 @@ const Music = (() => {
   };
 })();
 
-/* ---------- game flow ---------- */
+/* ---------- game flow (v0.11.0 UI) ----------
+   Pre-game: frame + Renaissance title + Play button. Play opens the
+   camera-consent modal; Start requests the front camera, calibrates,
+   then the minute runs with only frame + countdown bar/time below.
+   Lose: smile > threshold continuously for 2s, or no face for 5s
+   (SmileLogic judge). No pause -- hiding counts toward the 5s. */
 let lastTick = performance.now();
+function setHud(remain) {
+  timerEl.textContent = GameI18n.fmt(T.remain, Math.ceil(Math.max(0, remain)));
+  timeFill.style.width = Math.max(0, Math.min(100, remain / SmileLogic.GAME_SECONDS * 100)) + "%";
+}
+function enterGameUI() {
+  titleWrap.classList.add("hidden");
+  resultEl.classList.remove("on");
+  hud.classList.add("on");
+}
 function tick(now) {
   const dt = Math.min(0.1, (now - lastTick) / 1000); lastTick = now;
   if (state.mode === "show") {
@@ -655,72 +710,62 @@ function tick(now) {
     state.showT = t;
     Music.scheduleAhead(t);
     driveTimeline(t, now);
-    timerEl.textContent = "剩 " + Math.ceil(SmileLogic.GAME_SECONDS - t) + " 秒";
+    setHud(SmileLogic.GAME_SECONDS - t);
     return;
   }
   if (state.mode !== "camera") return;
   if (state.phase === "calibrating") {
     const left = Math.max(0, (state.calibEnds - now) / 1000);
-    statusEl.textContent = `校準中：請面無表情看著鏡頭… ${left.toFixed(1)} 秒`;
+    statusEl.textContent = GameI18n.fmt(T.calibrating, left.toFixed(1));
     if (now >= state.calibEnds) {
       state.baseline = Math.min(0.35, SmileLogic.median(state.calibSamples));
       state.phase = "playing"; state.startedAt = now; state.elapsed = 0;
-      state.pausedAccum = 0; state.pauseStartedAt = 0;
-      state.health = 100; state.expr = "";
-      statusEl.textContent = "一分鐘挑戰開始，撐住不要笑！";
+      state.judge = SmileLogic.createJudge(); state.expr = "";
+      state.faceSeenAt = now;
+      statusEl.textContent = "";
       Music.start();
     }
     return;
   }
-  if (state.phase !== "playing" && state.phase !== "paused") return;
-  const faceFresh = now - state.faceSeenAt < 900;
-  if (!faceFresh && state.phase === "playing") {
-    state.phase = "paused"; state.pauseStartedAt = now;
-    setExpression("waiting"); Music.suspend();
-    statusEl.textContent = "偵測不到臉，遊戲暫停——回來面對蒙娜麗莎。";
-  } else if (faceFresh && state.phase === "paused") {
-    state.phase = "playing"; state.expr = "";
-    state.pausedAccum += now - state.pauseStartedAt;
-    Music.resume();
-    statusEl.textContent = "回來了。繼續撐住！";
-  }
   if (state.phase !== "playing") return;
   /* Wall-clock elapsed (v0.8.0): frame-dt accumulation lagged real
      time below 10fps, desyncing game end from the music. */
-  state.elapsed = (now - state.startedAt - state.pausedAccum) / 1000;
+  state.elapsed = (now - state.startedAt) / 1000;
   Music.scheduleAhead(state.elapsed);
-  const remain = Math.max(0, SmileLogic.GAME_SECONDS - state.elapsed);
-  timerEl.textContent = "剩 " + Math.ceil(remain) + " 秒";
+  setHud(SmileLogic.GAME_SECONDS - state.elapsed);
   if (state.elapsed >= SmileLogic.GAME_SECONDS) { gameWin(); return; }
-  if (state.smile > SmileLogic.THRESHOLD && now > state.caughtUntil) {
+  const facePresent = now - state.faceSeenAt < 900;
+  const smiling = facePresent && state.smile > SmileLogic.THRESHOLD;
+  frameEl.classList.toggle("warn", !facePresent || smiling);
+  const verdict = SmileLogic.updateJudge(state.judge, dt, smiling, facePresent);
+  if (verdict) { gameOver(verdict); return; }
+  if (smiling && now > state.caughtUntil) {
     state.caughtUntil = now + 1200; setExpression("caught"); state.target.closeup = 0;
   } else {
     driveTimeline(state.elapsed, now);
   }
-  state.health -= SmileLogic.drainPerSecond(state.smile) * dt;
-  healthFill.style.width = Math.max(0, state.health) + "%";
-  if (state.health <= 0) gameOver();
 }
-function gameOver() {
+function showResult(main, text) {
+  $("resultMain").textContent = main;
+  $("resultText").textContent = text;
+  resultEl.classList.add("on");
+  frameEl.classList.remove("warn");
+}
+function gameOver(reason) {
   state.phase = "over";
-  setExpression("smug"); clearCloseup(); // settle on the smug face behind the result overlay
+  setExpression("smug"); clearCloseup(); // smug face settles behind the result
   state.gazeTX = -0.35; state.gazeTY = 0.7; Music.sting("lose");
-  overlayTitle.textContent = "你笑了！";
-  overlayText.textContent = `你撐了 ${state.elapsed.toFixed(1)} 秒。蒙娜麗莎表示：下次再來。`;
-  $("startBtn").textContent = "再挑戰一次";
-  overlay.classList.remove("hidden");
+  const secs = Math.floor(state.elapsed);
+  const lead = reason === "noface" ? T.loseNoFace : T.loseSmile;
+  showResult(GameI18n.fmt(T.survived, secs),
+             lead + " " + GameI18n.tauntFor(LANG, secs));
 }
 function gameWin() {
   state.phase = "over";
-  setExpression("steady"); clearCloseup(); Music.sting("win");
-  overlayTitle.textContent = "撐滿一分鐘！";
-  overlayText.textContent = "你贏了。五百年來第一次有人面對她的顏藝全身而退。";
-  $("startBtn").textContent = "再挑戰一次";
-  overlay.classList.remove("hidden");
-}
-function updateSmileUI() {
-  smileFill.style.width = Math.round(state.smile * 100) + "%";
-  smileFill.classList.toggle("danger", state.smile > SmileLogic.THRESHOLD);
+  setExpression("grudge"); clearCloseup(); Music.sting("win");
+  state.gazeTX = 0; state.gazeTY = 0.1;
+  setHud(0);
+  showResult(GameI18n.fmt(T.survived, 60), T.winText);
 }
 
 /* ---------- camera + MediaPipe ---------- */
@@ -740,7 +785,7 @@ async function loadLandmarker() {
 }
 function onDetection(result, now) {
   const marks = result.faceLandmarks && result.faceLandmarks[0];
-  if (!marks) { state.smile = SmileLogic.smooth(state.smile, 0, 0.2); updateSmileUI(); return; }
+  if (!marks) { state.smile = SmileLogic.smooth(state.smile, 0, 0.2); return; }
   state.faceSeenAt = now;
   const nose = marks[1];
   // Raw camera x is unmirrored; the pip is mirrored, so gaze follows the
@@ -755,7 +800,6 @@ function onDetection(result, now) {
   if (state.phase === "calibrating") state.calibSamples.push(SmileLogic.rawSmile(cats));
   const score = SmileLogic.calibratedScore(cats, state.baseline);
   state.smile = SmileLogic.smooth(state.smile, score, score > state.smile ? 0.55 : 0.25);
-  updateSmileUI();
 }
 function detectLoop(now) {
   if (state.mode !== "camera" || !state.landmarker) return;
@@ -766,17 +810,21 @@ function detectLoop(now) {
   catch (e) { /* transient frame errors are ignored */ }
 }
 async function startCamera() {
-  overlay.classList.add("hidden");
-  statusEl.textContent = "正在開啟相機與載入偵測模型…";
+  modal.classList.remove("on");
+  enterGameUI();
+  statusEl.textContent = T.loading;
+  setHud(SmileLogic.GAME_SECONDS);
   try {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
-      throw new Error("這個瀏覽器不支援相機，請用 Safari 或 Chrome 開啟。");
-    state.stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false
-    });
-    video.srcObject = state.stream;
-    await video.play();
-    document.querySelector(".pipWrap").classList.add("live");
+      throw Object.assign(new Error(T.errUnsupported), { name: "Unsupported" });
+    if (!state.stream) {
+      state.stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false
+      });
+      video.srcObject = state.stream;
+      await video.play();
+    }
+    $("pipWrap").classList.add("live"); // player window appears only in game
     await loadLandmarker();
   } catch (err) {
     showError(err);
@@ -784,33 +832,39 @@ async function startCamera() {
   }
   state.mode = "camera"; state.phase = "calibrating";
   state.calibSamples = []; state.calibEnds = performance.now() + 3000;
-  state.faceSeenAt = performance.now(); state.smile = 0; state.health = 100;
-  healthFill.style.width = "100%"; timerEl.textContent = "剩 60 秒";
+  state.faceSeenAt = performance.now(); state.smile = 0;
+  state.judge = SmileLogic.createJudge();
   state.expr = ""; setExpression("serious");
   requestAnimationFrame(detectLoop);
 }
 function showError(err) {
   const name = err && err.name;
-  let msg = "啟動失敗，請再試一次。";
-  if (name === "NotAllowedError") msg = "相機權限被拒絕了。請到瀏覽器設定允許相機，再按一次開始。";
-  else if (name === "NotFoundError") msg = "找不到相機裝置，可以先看「不開相機表情秀」。";
+  let msg = T.errGeneric;
+  if (name === "NotAllowedError") msg = T.errDenied;
+  else if (name === "NotFoundError") msg = T.errNoCam;
   else if (err && err.message) msg = err.message;
-  overlayTitle.textContent = "沒辦法開始";
-  overlayText.textContent = msg;
-  $("startBtn").textContent = "重新嘗試";
-  overlay.classList.remove("hidden");
   statusEl.textContent = msg;
+  titleWrap.classList.remove("hidden");
+  hud.classList.remove("on");
 }
 function startShow() {
-  overlay.classList.add("hidden");
-  $("pipHint").textContent = "表情秀模式";
+  modal.classList.remove("on");
+  enterGameUI();
   state.mode = "show"; state.phase = "intro";
   state.showStartedAt = performance.now(); state.showT = 0; state.expr = "";
   setExpression("serious");
-  statusEl.textContent = "表情秀模式：一分鐘編排循環，移動滑鼠或手指她的眼睛會跟著你。";
+  statusEl.textContent = T.showcase;
 }
+$("playBtn").addEventListener("click", () => {
+  $("exitHint").textContent = "";
+  modal.classList.add("on");
+});
+$("exitBtn").addEventListener("click", () => {
+  window.close();
+  setTimeout(() => { $("exitHint").textContent = T.exitHint; }, 350);
+});
 $("startBtn").addEventListener("click", () => { Music.unlock(); startCamera(); });
-$("showBtn").addEventListener("click", () => { Music.unlock(); startShow(); Music.start(); });
+$("againBtn").addEventListener("click", () => { Music.unlock(); startCamera(); });
 window.addEventListener("pointermove", (e) => {
   if (state.mode === "camera") return;
   state.gazeTX = (e.clientX / window.innerWidth - 0.5) * 2;
@@ -818,9 +872,11 @@ window.addEventListener("pointermove", (e) => {
 });
 setExpression("serious");
 requestAnimationFrame(render);
-/* Screenshot/debug hooks: ?show=1&expr=sour opens the showcase on a
-   fixed expression; ?debug=1 draws landmark crosses. */
-if (qs.has("show")) {
+/* Hidden showcase/debug hooks (not in the formal UI):
+   ?showcase=1 (or legacy ?show=1) runs the choreography without a
+   camera; &expr=sour fixes an expression; ?debug=1 landmark crosses;
+   ?shot=modal|playing|lose|win stages UI states for screenshots. */
+if (qs.has("showcase") || qs.has("show")) {
   startShow();
   const fixed = qs.get("expr");
   if (fixed && EXPRESSIONS[fixed]) {
@@ -838,5 +894,20 @@ if (qs.has("show")) {
       state.accessory = qs.get("accessory");
       state.target.accessory = 1; state.params.accessory = 1;
     }
+  }
+}
+if (qs.get("shot") === "modal") modal.classList.add("on");
+if (qs.get("shot") === "playing" || qs.get("shot") === "lose" || qs.get("shot") === "win") {
+  enterGameUI(); statusEl.textContent = "";
+  if (qs.get("shot") === "playing") setHud(37);
+  if (qs.get("shot") === "lose") {
+    state.elapsed = 23.4; setHud(37); setExpression("smug");
+    PARAM_KEYS.forEach(k => { state.params[k] = state.target[k]; });
+    showResult(GameI18n.fmt(T.survived, 23), T.loseSmile + " " + GameI18n.tauntFor(LANG, 23));
+  }
+  if (qs.get("shot") === "win") {
+    setHud(0); setExpression("grudge");
+    PARAM_KEYS.forEach(k => { state.params[k] = state.target[k]; });
+    showResult(GameI18n.fmt(T.survived, 60), T.winText);
   }
 }

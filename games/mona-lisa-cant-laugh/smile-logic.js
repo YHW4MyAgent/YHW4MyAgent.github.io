@@ -75,7 +75,7 @@
     { start: 27.0, dur: 1.1, filter: "eyes", accessory: "heart" },   // eyeroll + heart shades
     { start: 31.0, dur: 1.2, filter: "squeeze", accessory: "makeup" }, // sour + heavy makeup
     { start: 39.0, dur: 1.3, filter: "stretch", accessory: "sleepmask" }, // zoom + sleep mask on forehead
-    { start: 43.8, dur: 1.2, filter: "mouth", accessory: "rednose" },  // mosaic + clown nose
+    { start: 43.8, dur: 1.2, filter: "mouth", accessory: "mole" },  // mosaic + philtrum mole with a hair
     { start: 50.2, dur: 1.1, filter: "nose", accessory: "round" },     // sour + big round glasses
     { start: 53.4, dur: 1.3, filter: "squash", accessory: "spiral" }  // mosaic + spiral glasses
   ];
@@ -124,7 +124,27 @@
     return { expr: "steady", phase: "finale", closeup: closeup, filter: filter, accessory: accessory };
   }
 
+
+  /* v0.11.0 lose rules (Yi-hen): smiling continuously for over
+     2 seconds loses; no face detected for 5 seconds loses.
+     Replaces the old health-drain system. Pure + unit-testable. */
+  var SMILE_LIMIT = 2, NOFACE_LIMIT = 5;
+  function createJudge() { return { smileFor: 0, noFaceFor: 0, verdict: null }; }
+  function updateJudge(j, dt, smiling, facePresent) {
+    if (j.verdict) return j.verdict;
+    var step = Math.max(0, Number(dt) || 0);
+    j.smileFor = smiling ? j.smileFor + step : 0;
+    j.noFaceFor = facePresent ? 0 : j.noFaceFor + step;
+    if (j.smileFor >= SMILE_LIMIT) j.verdict = "smile";
+    else if (j.noFaceFor >= NOFACE_LIMIT) j.verdict = "noface";
+    return j.verdict;
+  }
+
   return {
+    SMILE_LIMIT: SMILE_LIMIT,
+    NOFACE_LIMIT: NOFACE_LIMIT,
+    createJudge: createJudge,
+    updateJudge: updateJudge,
     GAME_SECONDS: GAME_SECONDS,
     CLOSEUPS: CLOSEUPS,
     closeupAt: closeupAt,
