@@ -129,8 +129,13 @@ const R = require("../games/mona-lisa-cant-laugh/recorder-voice.js");
 assert.ok(R.PROFILE.attackSec >= 0.04, "breath attack is not a struck transient");
 assert.strictEqual(R.PROFILE.sustainLevel, 1);
 assert.ok(R.PROFILE.partials[1][1] <= 0.1, "second harmonic stays faint");
-assert.ok(R.breathEnvelopeAt(0.4, 0.8, false) > 0.04,
-  "air noise continues through the sustained middle");
+assert.ok(R.breathEnvelopeAt(0.4, 0.8, false) > 0.008 &&
+  R.breathEnvelopeAt(0.4, 0.8, false) < 0.02,
+  "air noise is barely audible through the sustained middle");
+assert.ok(R.breathEnvelopeAt(0.01, 0.8, false) < 0.05,
+  "attack chiff stays subtle");
+assert.ok(R.breathEnvelopeAt(0.01, 0.8, true) < 0.075,
+  "overblow breath is also kept down");
 for (const t of [0.12, 0.3, 0.5, 0.68])
   assert.strictEqual(R.envelopeAt(t, 0.8), 1, "flat sustain at " + t + "s");
 

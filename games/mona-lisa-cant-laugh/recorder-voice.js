@@ -1,8 +1,8 @@
 // Recorder voice for 《蒙娜麗莎不能笑》 v0.6.1.
 //
-// v0.6.0 was already a recorder in the repository, but two things made
-// it easy to hear as piano: Safari could keep an older unversioned
-// game.js, and the short sine notes had breath only at the attack.
+// Yi-hen confirmed the v0.6.0 recorder did load, but its breath/chiff
+// was far too prominent. Cache-busting still prevents mixed old/new
+// scripts; this voice keeps air barely audible under a clean tone.
 // This voice is deliberately wind-like rather than struck: a slower
 // breath attack, a flat sustained middle, continuous air noise, a
 // small pitch scoop, unsteady vibrato and a release that sounds like
@@ -20,8 +20,8 @@
     amplitudeWobble: 0.025,
     pitchScoopCents: -20,
     vibratoCents: 5,
-    breathSustain: 0.055,
-    breathAttack: 0.16,
+    breathSustain: 0.012,
+    breathAttack: 0.045,
     partials: [[1, 1], [2, 0.075], [3, 0.012]],
     overblowPartials: [[1, 1], [2, 0.42], [3, 0.14], [4, 0.05]]
   };
@@ -55,8 +55,8 @@
   // the tongue releases the attack.
   function breathEnvelopeAt(t, dur, overblow) {
     if (t <= 0 || t >= dur) return 0;
-    var sustain = PROFILE.breathSustain * (overblow ? 2.2 : 1);
-    var attack = PROFILE.breathAttack * (overblow ? 1.8 : 1);
+    var sustain = PROFILE.breathSustain * (overblow ? 1.6 : 1);
+    var attack = PROFILE.breathAttack * (overblow ? 1.5 : 1);
     var chiff = Math.max(0, 1 - t / 0.055);
     return envelopeAt(t, dur) * (sustain + (attack - sustain) * chiff * chiff);
   }

@@ -352,7 +352,7 @@ const Music = (() => {
     const T = ctx.currentTime + 0.08;
     const plan = MusicLogic.schedule(Math.random);
     plan.notes.forEach(ev => note(ev, T));
-    plan.breaths.forEach(b => breath(T + b.t, b.dur, b.vel * 0.14));
+    plan.breaths.forEach(b => breath(T + b.t, b.dur, b.vel * 0.05));
   }
   function sting(kind) {
     if (!ensure()) return;
