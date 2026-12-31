@@ -1,4 +1,4 @@
-// Pure music scheduling logic for 《蒙娜麗莎不能笑》 v0.7.0, shared by
+// Pure music scheduling logic for 《蒙娜麗莎不能笑》 v0.7.1, shared by
 // the game page and Node unit tests.
 //
 // Yi-hen: the synthesised piano sounded muffled, so the whole minute is
@@ -6,9 +6,11 @@
 // domain), tempo following the choreography, with restrained random
 // mistakes -- occasional out-of-tune notes and timing wobbles, while
 // overblown squeaks mostly land on exaggerated-expression cue points,
-// as if the kid was startled by the face. Breaths land in rests and between
-// repeats. v0.7.0: the last ten seconds slow to a held-breath crawl
-// (long notes, wide gaps, audible breaths, never fully silent), pitch
+// as if the kid was startled by the face. v0.7.1: Yi-hen asked for
+// every breath/air sound removed and the music to run a full,
+// continuous 60 seconds -- no breath events, rests are played legato
+// through, phrase gaps are minimal, and the last ten seconds are
+// ultra-slow long notes joined end to end with no silent gaps. Pitch
 // mistakes in the first 15s are guaranteed audible, and speeding up
 // is nervous rushing inside each phrase -- intervals shrink unevenly
 // as the phrase goes on, then a hesitation while the kid recovers --
@@ -41,7 +43,7 @@
   // Base steps leave headroom so nervous rushing (below) has room to
   // shrink intervals unevenly instead of a smooth tempo ramp.
   var MIN_STEP = 0.22;
-  var FINALE_START = 50; // last ten seconds: ultra-slow held breath
+  var FINALE_START = 50; // last ten seconds: ultra-slow, continuous
   var TEMPO = [
     [3,  0.44,  0.50, 0.10],  // calm opening, but audibly out of tune
     [23, 0.36,  0.54, 0.09],  // basic emotions, starting to rush
@@ -88,25 +90,22 @@
     return cues;
   }
 
-  /* Plan one whole minute. Returns { notes, breaths } where a note is
+  /* Plan one whole minute. Returns { notes } where a note is
      { t, midi, dur, vel, cents, kind, phase } (t/dur in game seconds,
-     kind: clean|pitch|timing|overblow) and a breath is { t, dur, vel }. */
+     kind: clean|pitch|timing|overblow). No breath events: the melody
+     itself covers the full 60 seconds without silent gaps. */
   function schedule(rng, expressionCues) {
     rng = rng || Math.random;
-    var notes = [], breaths = [];
+    var notes = [];
     var t = 0, firstRepeat = true, lastPitchT = 0;
     while (t < FINALE_START - 0.3) {
       if (!firstRepeat && t < FINALE_START - 0.5) {
         var rp = RUSH[phaseAt(t)] || RUSH.fast;
         // Nervous recovery: after rushing a phrase the kid sometimes
-        // hesitates a beat to find the rhythm again, breath shorter
-        // and more urgent as the phases advance.
+        // hesitates briefly to find the rhythm again. v0.7.1 keeps
+        // this gap minimal so the music never audibly stops.
         if (rng() < rp.hesitate) {
-          var gap = tempoAt(t)[1] * (0.5 + rng() * 0.7);
-          breaths.push({ t: t, dur: Math.min(gap, 0.2), vel: 0.5 + rng() * 0.3 });
-          t += gap;
-        } else if (rng() < 0.85) {
-          breaths.push({ t: Math.max(0, t - 0.14), dur: 0.16, vel: 0.5 + rng() * 0.3 });
+          t += tempoAt(t)[1] * (0.15 + rng() * 0.3);
         }
       }
       firstRepeat = false;
@@ -126,12 +125,15 @@
         var stepEff = Math.max(MIN_STEP, step * rushFactor * jitterFactor);
         var dur = units * stepEff;
         if (!midi) {
-          // Rests are where a kid breathes (not every single one);
-          // breaths get shorter as nerves rise.
-          if (rng() < 0.25) breaths.push({ t: t, dur: Math.min(dur, phase === "fast" ? 0.14 : 0.22), vel: 0.35 + rng() * 0.3 });
+          // Rests are played legato through: the previous note rings
+          // across the rest so there is no silent hole (v0.7.1).
+          if (notes.length) notes[notes.length - 1].dur += dur * 0.95;
         } else {
           var note = {
-            t: t, midi: midi, dur: Math.max(0.07, dur * 0.92), units: units,
+            t: t, midi: midi,
+            // Slight legato overlap so the melody is continuous
+            // with no silent seams between notes (v0.7.1).
+            dur: Math.max(0.07, dur * 1.02), units: units,
             step: stepEff,
             vel: vel * (0.92 + rng() * 0.16) * (1 + 0.08 * progress * rushCfg.rush / 0.22),
             cents: 0, kind: "clean", phase: phase
@@ -154,8 +156,11 @@
               lastPitchT = t;
             } else if (kind === "timing") {
               // Early or dragging, up to ~40% of an eighth note.
-              note.t = Math.max(0, t + (rng() < 0.5 ? -1 : 1) * stepEff * (0.15 + rng() * 0.25));
-            } else { // overblow: too much air, pitch jumps, squeaks
+              // The very first note always starts at 0 so the music
+              // begins with the game (v0.7.1).
+              if (t > 0)
+                note.t = Math.max(0, t + (rng() < 0.5 ? -1 : 1) * stepEff * (0.15 + rng() * 0.25));
+            } else { // overblow: pitch jumps sharp and squeaks
               note.cents = 60 + rng() * 80;
               note.vel = Math.min(MAX_VEL, note.vel * (1.45 + rng() * 0.35));
               note.dur *= 0.8;
@@ -192,14 +197,23 @@
       best.cueT = cue.t;
       lastCueSqueak = cue.t;
     });
+    // Bridge into the finale: stretch the last pre-finale note so
+    // the melody is continuous right up to the 50s mark.
+    var lastPre = null;
+    notes.forEach(function (n) {
+      if (n.t < FINALE_START && (!lastPre || n.t + n.dur > lastPre.t + lastPre.dur)) lastPre = n;
+    });
+    if (lastPre && lastPre.t + lastPre.dur < FINALE_START + 0.05)
+      lastPre.dur = FINALE_START + 0.05 - lastPre.t;
+
     /* Last ten seconds (50-60s, including the 57-60 steady face):
-       ultra-slow held-breath playing. Long notes, wide gaps, and
-       occasional audible breaths in between -- never fully silent,
-       like the kid is holding on by a thread. Slightly flat notes
+       ultra-slow playing, but continuous (v0.7.1): long notes joined
+       end to end with a slight legato overlap, no silent gaps and no
+       breath sounds, right up to the 60s mark. Slightly flat notes
        here and there; no squeaks, the tension is the joke. */
     var finaleNotes = [
-      [50.0, 76, 1.4, -22], [52.0, 75, 1.3, 14], [54.1, 76, 1.5, -16],
-      [56.3, 71, 1.4, 0],   [58.3, 69, 1.6, -12]
+      [50.0, 76, 1.72, -22], [51.67, 75, 1.72, 14], [53.33, 76, 1.72, -16],
+      [55.0, 71, 1.72, 0],   [56.67, 72, 1.72, -10], [58.33, 69, 1.67, -12]
     ];
     finaleNotes.forEach(function (fn) {
       notes.push({
@@ -208,12 +222,18 @@
         kind: fn[3] ? "pitch" : "clean", phase: "finale"
       });
     });
-    // Breaths in the gaps: 51.55, 53.65, 55.9, 57.95 -- occasional
-    // air while the kid gathers courage for the next long note.
-    [51.55, 53.65, 55.9, 57.95].forEach(function (bt) {
-      breaths.push({ t: bt, dur: 0.32 + rng() * 0.12, vel: 0.6 + rng() * 0.2 });
+    /* Continuity pass (v0.7.1): the music runs a full 60 seconds
+       with no silent seams. Wherever a dragged timing mistake or a
+       hesitation would leave a hole, the previous note rings across
+       it (legato) instead of the sound stopping. */
+    var sorted = notes.slice().sort(function (a, b) { return a.t - b.t; });
+    var coveredUntil = 0, coverNote = null;
+    sorted.forEach(function (n) {
+      if (coverNote && n.t > coveredUntil && n.t - coveredUntil <= 0.4)
+        coverNote.dur += (n.t + 0.02) - coveredUntil;
+      if (n.t + n.dur > coveredUntil) { coveredUntil = n.t + n.dur; coverNote = n; }
     });
-    return { notes: notes, breaths: breaths };
+    return { notes: notes };
   }
 
   /* Lose/win stings in the same recorder voice. */

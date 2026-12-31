@@ -1,12 +1,12 @@
-// Recorder voice for 《蒙娜麗莎不能笑》 v0.7.0.
+// Recorder voice for 《蒙娜麗莎不能笑》 v0.7.1.
 //
-// Yi-hen confirmed the v0.6.0 recorder did load, but its breath/chiff
-// was far too prominent. Cache-busting still prevents mixed old/new
-// scripts; this voice keeps air barely audible under a clean tone.
-// This voice is deliberately wind-like rather than struck: a slower
-// breath attack, a flat sustained middle, continuous air noise, a
-// small pitch scoop, unsteady vibrato and a release that sounds like
-// the player stopping the air. There is no exponential decay envelope.
+// v0.7.1: Yi-hen asked for every breath/air sound removed, so this
+// voice is a clean sustained recorder tone only -- no chiff, no
+// continuous air noise, no breath phrases. It stays wind-like rather
+// than struck via a slower attack, a flat sustained middle, a small
+// pitch scoop, unsteady vibrato and a soft release. There is no
+// exponential decay envelope. Overblow squeaks keep their sharp
+// harmonic jump, just without the noise.
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.RecorderVoice = factory();
@@ -20,8 +20,6 @@
     amplitudeWobble: 0.025,
     pitchScoopCents: -20,
     vibratoCents: 5,
-    breathSustain: 0.012,
-    breathAttack: 0.045,
     partials: [[1, 1], [2, 0.075], [3, 0.012]],
     overblowPartials: [[1, 1], [2, 0.42], [3, 0.14], [4, 0.05]]
   };
@@ -51,15 +49,6 @@
     return PROFILE.sustainLevel * (1 - smoothstep((t - e.releaseStart) / e.release));
   }
 
-  // Air is present for the whole note, with a stronger chiff while
-  // the tongue releases the attack.
-  function breathEnvelopeAt(t, dur, overblow) {
-    if (t <= 0 || t >= dur) return 0;
-    var sustain = PROFILE.breathSustain * (overblow ? 1.6 : 1);
-    var attack = PROFILE.breathAttack * (overblow ? 1.5 : 1);
-    var chiff = Math.max(0, 1 - t / 0.055);
-    return envelopeAt(t, dur) * (sustain + (attack - sustain) * chiff * chiff);
-  }
 
   function curve(dur, velocity, fn) {
     var points = 96;
@@ -77,29 +66,8 @@
     return 440 * Math.pow(2, (midi - 69) / 12);
   }
 
-  function renderBreath(ctx, destination, noiseBuffer, t, dur, velocity, freq) {
-    var src = ctx.createBufferSource();
-    src.buffer = noiseBuffer;
-    src.loop = true;
-    var bp = ctx.createBiquadFilter();
-    bp.type = "bandpass";
-    bp.frequency.value = freq || 2100;
-    bp.Q.value = 0.65;
-    var g = ctx.createGain();
-    // A phrase breath rises and falls like inhaled air; it is not a
-    // pitched note and does not use the note envelope.
-    g.gain.setValueCurveAtTime(curve(dur, velocity, function (x, d) {
-      return Math.sin(Math.PI * clamp(x / d, 0, 1));
-    }), t, dur);
-    src.connect(bp);
-    bp.connect(g);
-    g.connect(destination);
-    src.start(t);
-    src.stop(t + dur + 0.03);
-    return [src];
-  }
 
-  function renderNote(ctx, destination, noiseBuffer, ev, startAt, rng) {
+  function renderNote(ctx, destination, ev, startAt, rng) {
     rng = rng || Math.random;
     var t = startAt + ev.t;
     // A tiny legato overlap stops fast passages sounding like separate
@@ -114,7 +82,7 @@
     g.gain.setValueCurveAtTime(curve(dur, vel, envelopeAt), t, dur);
     g.connect(destination);
 
-    // Slow breath-pressure wobble, separate from pitch vibrato.
+    // Slow amplitude wobble, separate from pitch vibrato.
     var ampLfo = ctx.createOscillator();
     var ampDepth = ctx.createGain();
     var ampTrim = ctx.createGain();
@@ -129,8 +97,8 @@
     ampLfo.stop(t + dur + 0.05);
     nodes.push(ampLfo);
 
-    // Pitch starts a little flat as air pressure builds, settles to
-    // the planned tuning/mistake, then acquires a small unsteady
+    // Pitch starts a little flat, settles toward the planned
+    // tuning/mistake, then acquires a small unsteady
     // vibrato. Overblown notes jump sharp instead.
     var vib = ctx.createOscillator();
     var vibDepth = ctx.createGain();
@@ -165,36 +133,13 @@
       osc.stop(t + dur + 0.05);
       nodes.push(osc);
     });
-
-    // Continuous air through the whole sustained note. This is the
-    // other major cue that the sound is blown, not struck.
-    var air = ctx.createBufferSource();
-    air.buffer = noiseBuffer;
-    air.loop = true;
-    var airFilter = ctx.createBiquadFilter();
-    airFilter.type = "bandpass";
-    airFilter.frequency.value = clamp(f0 * 3.1, 1600, over ? 4200 : 3400);
-    airFilter.Q.value = 0.55;
-    var airGain = ctx.createGain();
-    airGain.gain.setValueCurveAtTime(curve(dur, vel, function (x, d) {
-      return breathEnvelopeAt(x, d, over);
-    }), t, dur);
-    air.connect(airFilter);
-    airFilter.connect(airGain);
-    airGain.connect(destination);
-    air.start(t);
-    air.stop(t + dur + 0.05);
-    nodes.push(air);
-
     return nodes;
   }
 
   return {
     PROFILE: PROFILE,
     envelopeAt: envelopeAt,
-    breathEnvelopeAt: breathEnvelopeAt,
     midiFreq: midiFreq,
-    renderBreath: renderBreath,
     renderNote: renderNote
   };
 });
