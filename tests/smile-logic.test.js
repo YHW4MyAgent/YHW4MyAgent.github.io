@@ -53,7 +53,7 @@ assert.strictEqual(S.timelineAt(59.9).expr, "steady");
 assert.strictEqual(S.timelineAt(59.9).phase, "finale");
 console.log("timeline tests passed");
 
-// v0.8.0 recorder music: Yi-hen's four 15s segments -- normal /
+// v0.9.0 tenor trial music (recorder switchable): four 15s segments -- normal /
 // nervous rushing / laughing chaos / slow stutter -- full 60s.
 // Seeded RNG, 300 simulated minutes, rates in design range.
 const M = require("../games/mona-lisa-cant-laugh/music-logic.js");
@@ -124,9 +124,10 @@ for (let run = 0; run < 300; run++) {
       kinds[n.kind] = (kinds[n.kind] || 0) + 1;
       if (n.kind === "pitch")
         assert.ok(Math.abs(n.cents) >= 40 && Math.abs(n.cents) <= 110);
-      if (n.kind === "overblow") {
-        assert.ok(n.cents >= 60 && n.cents <= 140);
-        assert.ok(n.t < 45, "no squeaks in stutter segment");
+      if (n.kind === "falsetto" || n.kind === "laugh") {
+        assert.ok(n.t < 45, "no cracks/laughs in stutter segment");
+        if (n.kind === "laugh")
+          assert.strictEqual(n.phase, "chaos", "laugh bursts only in chaos");
         if (n.cueExpr) {
           cueOverblows++;
           assert.ok(M.EXAGGERATED.includes(n.cueExpr));
@@ -150,7 +151,9 @@ assert.ok(rate("normal") < rate("nervous") &&
 assert.ok(rate("stutter") < rate("chaos"), "stutter calms below chaos");
 assert.ok(rate("normal") > 0.04 && rate("chaos") > 0.28, "rates audible");
 assert.ok(kinds.wrong > 0 && kinds.repeat > 0, "chaos wrong/repeat notes");
-assert.ok(cueOverblows / 300 >= 1.5, "cue squeaks present: " + (cueOverblows/300).toFixed(2));
+assert.ok(kinds.falsetto > 0 && kinds.laugh > 0, "tenor cracks + laugh bursts");
+assert.ok(!kinds.overblow, "no recorder squeaks in tenor voice");
+assert.ok(cueOverblows / 300 >= 1.5, "cue cracks present: " + (cueOverblows/300).toFixed(2));
 // Mean step: normal > nervous > chaos (speeding up), stutter slowest.
 const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
 assert.ok(mean(segSteps.normal) > mean(segSteps.nervous) &&
@@ -159,13 +162,20 @@ assert.ok(mean(segSteps.stutter) > mean(segSteps.normal), "stutter is slow");
 console.log("music-logic tests passed (mistake rates:",
   ["normal","nervous","chaos","stutter"].map(p => p + "=" + rate(p).toFixed(3)).join(" "),
   "| kinds:", JSON.stringify(kinds),
-  "| cue squeaks/run:", (cueOverblows / 300).toFixed(2),
+  "| cue cracks/run:", (cueOverblows / 300).toFixed(2),
   "| stutters/run:", (stutterTotal / 300).toFixed(1),
   "| worst silent gap:", worstGap.toFixed(3) + "s",
   "| worst coverage:", worstCoverage.toFixed(3),
   "| min end:", minEnd.toFixed(2) + "s",
   "| maxVel:", maxVel.toFixed(2) + ")");
-// Stings stay in the recorder voice and inside caps.
+// Recorder voice still switchable (v0.9.0 trial keeps both).
+{
+  const rec = M.schedule(mulberry32(42), null, { voice: "recorder" }).notes;
+  assert.ok(rec.some(n => n.kind === "overblow"), "recorder squeaks kept");
+  assert.ok(!rec.some(n => n.kind === "falsetto" || n.kind === "laugh"),
+    "no tenor kinds in recorder voice");
+}
+// Stings stay in voice and inside caps.
 for (const kind of ["lose", "win"]) {
   const s = M.sting(kind, mulberry32(7));
   assert.ok(s.length >= 4 && s.every(n => n.vel <= M.MAX_VEL && n.dur > 0));
@@ -229,3 +239,44 @@ assert.ok(fundamental > third * 500, "fundamental dominates third harmonic");
 console.log("recorder-voice tests passed (sustain RMS ratio:",
   sustainRatio.toFixed(3), "| fundamental/second power:",
   (fundamental / second).toFixed(1) + ")");
+
+// v0.9.0 tenor formant voice: /a/ formants, "la" onset dip, flat
+// sustain, laugh pulse train, falsetto crack range.
+const T = require("../games/mona-lisa-cant-laugh/tenor-voice.js");
+assert.strictEqual(T.PROFILE.transpose, -12, "sung in tenor range");
+assert.deepStrictEqual(T.PROFILE.formants.map(f => f[0]), [730, 1090, 2440, 3400]);
+assert.ok(T.PROFILE.falsettoCents >= 500 && T.PROFILE.falsettoCents <= 900);
+assert.ok(T.envelopeAt(0.03, 0.8) < T.envelopeAt(0.2, 0.8), "la tongue dip then open");
+for (const t of [0.2, 0.4, 0.6])
+  assert.strictEqual(T.envelopeAt(t, 0.8), 1, "sung sustain flat at " + t);
+{
+  const pulses = T.laughPulses(0.6, mulberry32(3));
+  assert.ok(pulses.length >= 3 && pulses.length <= 5, "ha-ha-ha pulse count");
+  assert.ok(pulses.every((p, i) => i === 0 || p.at > pulses[i-1].at), "pulses ordered");
+  assert.ok(pulses[pulses.length-1].drop > 0, "laugh pitch sags");
+}
+// Render a sung sample in Node: sawtooth source shaped by formant
+// gains -- harmonically rich (unlike recorder), sustain holds.
+{
+  const sr = 44100, dur = 0.8, f0 = T.midiFreq(76 + T.PROFILE.transpose);
+  const out = new Float64Array(Math.floor(sr * dur));
+  for (let i = 0; i < out.length; i++) {
+    const t = i / sr;
+    let tone = 0;
+    for (let h = 1; h <= 12; h++) {
+      // Formant weighting: harmonics near F1/F2 boosted.
+      let w = 1 / h;
+      for (const [fc, q, g] of T.PROFILE.formants)
+        w += g * Math.exp(-Math.pow((h * f0 - fc) / (fc / q), 2));
+      tone += w * Math.sin(2 * Math.PI * f0 * h * t);
+    }
+    out[i] = T.envelopeAt(t, dur) * tone;
+  }
+  const e = rmsWindow(out, sr, 0.2, 0.32), l = rmsWindow(out, sr, 0.52, 0.64);
+  assert.ok(l / e > 0.85 && l / e < 1.15, "tenor sustain holds, ratio " + (l/e).toFixed(3));
+  const fund = goertzelPower(out, sr, f0, 0.2, 0.64);
+  const harm = goertzelPower(out, sr, f0 * 4, 0.2, 0.64);
+  assert.ok(harm > fund * 0.02, "formant harmonics present (voice, not sine)");
+  console.log("tenor-voice tests passed (sustain ratio:", (l/e).toFixed(3),
+    "| 4th harmonic/fundamental power:", (harm/fund).toFixed(3) + ")");
+}
