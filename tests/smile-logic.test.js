@@ -81,29 +81,48 @@ assert.strictEqual(M.phaseAt(57), "finale");
 const design = { intro: 0.107, basic: 0.119, advanced: 0.123, fast: 0.155 };
 const counts = {}, mistakes = {}, kinds = { pitch: 0, timing: 0, overblow: 0 };
 const phaseSteps = { intro: [], basic: [], advanced: [], fast: [] };
-let breathTotal = 0, maxVel = 0, cueOverblows = 0, maxCueAlign = 0;
+let maxVel = 0, cueOverblows = 0, maxCueAlign = 0, worstGap = 0, worstCoverage = 1;
 let earlyPitchTotal = 0, earlyPitchMin = Infinity;
 for (let run = 0; run < 300; run++) {
   const plan = M.schedule(mulberry32(1000 + run));
   assert.ok(plan.notes.length > 150, "full minute of notes");
-  breathTotal += plan.breaths.length;
-  // v0.7.0: pitch mistakes in the first 15s are guaranteed audible.
+  // v0.7.1: no breath/air events at all.
+  assert.ok(!plan.breaths || plan.breaths.length === 0, "no breath events");
+  // v0.7.1: music is a full continuous 60 seconds -- every 2s
+  // window has a note sounding, and the largest silent gap between
+  // consecutive notes stays tiny.
+  const sorted = [...plan.notes].sort((a, b) => a.t - b.t);
+  let coveredUntil = 0, covered = 0, maxGap = 0;
+  for (const n of sorted) {
+    if (n.t > coveredUntil) {
+      maxGap = Math.max(maxGap, n.t - coveredUntil);
+      covered += Math.max(0, Math.min(n.t + n.dur, 60) - n.t);
+      coveredUntil = n.t + n.dur;
+    } else if (n.t + n.dur > coveredUntil) {
+      covered += Math.min(n.t + n.dur, 60) - Math.min(coveredUntil, 60);
+      coveredUntil = n.t + n.dur;
+    }
+  }
+  worstGap = Math.max(worstGap, maxGap);
+  worstCoverage = Math.min(worstCoverage, covered / 60);
+  assert.ok(maxGap <= 0.05, "max silent gap " + maxGap.toFixed(3) + "s");
+  assert.ok(covered / 60 >= 0.97, "note coverage " + (covered / 60).toFixed(3));
+  for (let w = 0; w < 60; w += 2)
+    assert.ok(sorted.some(n => n.t < w + 2 && n.t + n.dur > w),
+      "note sounding in window " + w + "-" + (w + 2) + "s");
+  // v0.7.1: pitch mistakes in the first 15s are guaranteed audible.
   const earlyPitch = plan.notes.filter(n => n.t < 15 && n.kind === "pitch").length;
   earlyPitchTotal += earlyPitch;
   earlyPitchMin = Math.min(earlyPitchMin, earlyPitch);
   assert.ok(earlyPitch >= 3, "first 15s has audible pitch mistakes: " + earlyPitch);
-  // v0.7.0: last ten seconds are ultra-slow long notes plus breaths,
-  // never fully silent, including the 57-60 steady face.
+  // v0.7.1: last ten seconds are ultra-slow long notes joined end
+  // to end, continuous through the 57-60 steady face to 60s.
   const lastTen = plan.notes.filter(n => n.t >= 50);
   assert.ok(lastTen.length >= 4, "last ten seconds still has notes");
   assert.ok(lastTen.every(n => n.dur >= 1.2), "finale notes are long");
   assert.ok(lastTen.some(n => n.t >= 57), "steady-face seconds still sound");
-  const lastTenBreaths = plan.breaths.filter(b => b.t >= 50);
-  assert.ok(lastTenBreaths.length >= 3, "occasional breaths in last ten seconds");
-  assert.ok(lastTenBreaths.some(b => b.t >= 57), "breath during steady face");
   for (const n of plan.notes)
     if (phaseSteps[n.phase]) phaseSteps[n.phase].push(n.step);
-  for (const b of plan.breaths) assert.ok(b.t >= 0 && b.dur > 0 && b.vel <= 0.85);
   for (const n of plan.notes) {
     assert.ok(n.t >= 0 && n.t < 60, "note inside the minute");
     assert.ok(n.vel <= M.MAX_VEL, "velocity capped, no ear-splitting squeak");
@@ -129,11 +148,15 @@ for (let run = 0; run < 300; run++) {
       }
     } else assert.strictEqual(n.cents, 0, "clean notes in tune");
   }
-  // Finale: ultra-slow long notes from 50s to the end of the minute.
+  // Finale: ultra-slow long notes from 50s, legato, ending at 60s.
   const fin = plan.notes.filter(n => n.phase === "finale");
-  assert.strictEqual(fin.length, 5);
+  assert.strictEqual(fin.length, 6);
   assert.strictEqual(fin[0].t, 50);
-  assert.ok(fin[fin.length - 1].t + fin[fin.length - 1].dur <= 60);
+  assert.ok(Math.abs(fin[fin.length - 1].t + fin[fin.length - 1].dur - 60) < 0.01,
+    "finale plays right up to 60s");
+  for (let i = 1; i < fin.length; i++)
+    assert.ok(fin[i].t - (fin[i - 1].t + fin[i - 1].dur) <= 0.05,
+      "finale notes joined without silent gaps");
   // Effective step never faster than a kid can blow.
   for (const n of plan.notes)
     if (n.phase !== "finale")
@@ -147,13 +170,12 @@ for (const phase of Object.keys(design)) {
 const totalMistakes = kinds.pitch + kinds.timing + kinds.overblow;
 assert.ok(kinds.pitch > kinds.timing && kinds.timing > kinds.overblow,
   "pitch most common, overblow rarest");
-assert.ok(breathTotal / 300 >= 8, "audible breaths every run");
 assert.ok(cueOverblows / 300 >= 1.8 && cueOverblows / 300 <= 3.5,
   "restrained cue squeaks per minute: " + (cueOverblows / 300).toFixed(2));
 assert.ok(cueOverblows / kinds.overblow > 0.7,
   "most overblows land on expression cues, share " +
   (cueOverblows / kinds.overblow).toFixed(3));
-// v0.7.0 nervous rushing, quantified: the coefficient of variation
+// v0.7.1 nervous rushing, quantified: the coefficient of variation
 // of effective eighth-note steps rises phase by phase (intervals get
 // more uneven as nerves rise), while mean step still shrinks.
 function cv(a) {
@@ -178,7 +200,8 @@ console.log("music-logic tests passed (mistake rates:",
   "| cue squeaks/run:", (cueOverblows / 300).toFixed(2),
   "| cue share:", (cueOverblows / kinds.overblow).toFixed(3),
   "| max cue align:", maxCueAlign.toFixed(3) + "s",
-  "| breaths/run:", (breathTotal / 300).toFixed(1),
+  "| worst silent gap:", worstGap.toFixed(3) + "s",
+  "| worst coverage:", worstCoverage.toFixed(3),
   "| early pitch/run:", (earlyPitchTotal / 300).toFixed(2), "min", earlyPitchMin,
   "| step CV:", Object.keys(stepStats).map(p => p + "=" + stepStats[p].cv.toFixed(3)).join(" "),
   "| maxVel:", maxVel.toFixed(2) + ")");
@@ -189,37 +212,30 @@ for (const kind of ["lose", "win"]) {
 }
 console.log("sting tests passed");
 
-// v0.7.0 recorder timbre: render one sustained note in Node from the
+// v0.7.1 recorder timbre: render one sustained note in Node from the
 // same profile/envelope the browser voice uses. A recorder must hold
 // its middle level (not decay like piano) and be fundamental-led.
 const R = require("../games/mona-lisa-cant-laugh/recorder-voice.js");
-assert.ok(R.PROFILE.attackSec >= 0.04, "breath attack is not a struck transient");
+assert.ok(R.PROFILE.attackSec >= 0.04, "soft attack is not a struck transient");
 assert.strictEqual(R.PROFILE.sustainLevel, 1);
 assert.ok(R.PROFILE.partials[1][1] <= 0.1, "second harmonic stays faint");
-assert.ok(R.breathEnvelopeAt(0.4, 0.8, false) > 0.008 &&
-  R.breathEnvelopeAt(0.4, 0.8, false) < 0.02,
-  "air noise is barely audible through the sustained middle");
-assert.ok(R.breathEnvelopeAt(0.01, 0.8, false) < 0.05,
-  "attack chiff stays subtle");
-assert.ok(R.breathEnvelopeAt(0.01, 0.8, true) < 0.075,
-  "overblow breath is also kept down");
+// v0.7.1: all breath/air sound removed from the voice.
+assert.strictEqual(R.PROFILE.breathSustain, undefined, "no sustained air noise");
+assert.strictEqual(R.PROFILE.breathAttack, undefined, "no attack chiff");
+assert.strictEqual(R.breathEnvelopeAt, undefined, "no breath envelope");
+assert.strictEqual(R.renderBreath, undefined, "no breath renderer");
 for (const t of [0.12, 0.3, 0.5, 0.68])
   assert.strictEqual(R.envelopeAt(t, 0.8), 1, "flat sustain at " + t + "s");
 
 function renderRecorderSample() {
   const sampleRate = 44100, dur = 0.8, f0 = R.midiFreq(76);
   const out = new Float64Array(Math.floor(sampleRate * dur));
-  const rng = mulberry32(20261231);
-  let airState = 0;
   for (let i = 0; i < out.length; i++) {
     const t = i / sampleRate;
     let tone = 0;
     for (const [mult, amp] of R.PROFILE.partials)
       tone += amp * Math.sin(2 * Math.PI * f0 * mult * t);
-    // One-pole filtered deterministic noise approximates breath air.
-    airState += 0.18 * ((rng() * 2 - 1) - airState);
-    out[i] = R.envelopeAt(t, dur) * tone +
-      R.breathEnvelopeAt(t, dur, false) * airState * 2.4;
+    out[i] = R.envelopeAt(t, dur) * tone; // clean tone, no air noise
   }
   return { out, sampleRate, f0 };
 }

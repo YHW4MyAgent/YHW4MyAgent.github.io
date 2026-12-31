@@ -1,5 +1,5 @@
 "use strict";
-/* 蒙娜麗莎不能笑 — 一分鐘挑戰 v0.7.0
+/* 蒙娜麗莎不能笑 — 一分鐘挑戰 v0.7.1
    相機畫面只在本裝置運算，不上傳、不錄影、不存照片。 */
 const $ = (id) => document.getElementById(id);
 const canvas = $("stage"), ctx = canvas.getContext("2d");
@@ -282,13 +282,14 @@ function render(now) {
 }
 
 
-/* ---------- Für Elise on a school kid's recorder (v0.7.0) ----------
+/* ---------- Für Elise on a school kid's recorder (v0.7.1) ----------
    Yi-hen: the synthesised piano sounded muffled (that was the stacked
    lowpass + generated reverb + octave doubling, not the camera or the
    network), so the whole minute is now one kid blowing a recorder --
-   dry, breathy, mostly fundamental -- playing the same Für Elise,
+   dry, clean, mostly fundamental, no breath/air sounds (v0.7.1) --
+   playing the same Für Elise for a full continuous 60 seconds,
    tempo following the choreography, with restrained random mistakes
-   (out of tune, timing wobbles, overblown squeaks, audible breaths)
+   (out of tune, timing wobbles, overblown squeaks)
    that multiply as the tempo runs away. Scheduling/mistake logic is
    pure and unit-tested in music-logic.js; this block only renders.
    No audio files, no on/off switch: pressing start (or entering the
@@ -296,7 +297,7 @@ function render(now) {
    auto-starts with the game, and the first touch retries if the
    browser still blocks it. */
 const Music = (() => {
-  let ctx = null, master = null, noiseBuf = null, nodes = [], playing = false;
+  let ctx = null, master = null, nodes = [], playing = false;
   let pendingStart = false, fallbackArmed = false;
   function ensure() {
     if (!ctx) {
@@ -308,11 +309,6 @@ const Music = (() => {
       comp.threshold.value = -18; comp.ratio.value = 8;
       comp.attack.value = 0.003; comp.release.value = 0.18;
       master.connect(comp); comp.connect(ctx.destination);
-      // Shared white-noise buffer for breath/chiff (no reverb: dry).
-      const len = ctx.sampleRate;
-      noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
-      const d = noiseBuf.getChannelData(0);
-      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     }
     if (ctx.state === "suspended") {
       const p = ctx.resume();
@@ -332,14 +328,11 @@ const Music = (() => {
     window.addEventListener("pointerdown", retry, { once: true });
     window.addEventListener("touchend", retry, { once: true });
   }
-  /* Breath phrases and pitched notes are rendered by
-     recorder-voice.js: flat sustain, continuous air, pitch scoop and
-     an air-release tail, with no struck/decaying piano envelope. */
-  function breath(t, dur, vel, freq) {
-    nodes.push(...RecorderVoice.renderBreath(ctx, master, noiseBuf, t, dur, vel, freq));
-  }
+  /* Pitched notes are rendered by recorder-voice.js: flat sustain,
+     pitch scoop and a soft release, no breath/air noise and no
+     struck/decaying piano envelope. */
   function note(ev, T) {
-    nodes.push(...RecorderVoice.renderNote(ctx, master, noiseBuf, ev, T, Math.random));
+    nodes.push(...RecorderVoice.renderNote(ctx, master, ev, T, Math.random));
   }
   function stop() {
     nodes.forEach(n => { try { n.stop(); } catch (e) {} });
@@ -358,7 +351,6 @@ const Music = (() => {
     }
     const plan = MusicLogic.schedule(Math.random, cues);
     plan.notes.forEach(ev => note(ev, T));
-    plan.breaths.forEach(b => breath(T + b.t, b.dur, b.vel * 0.05));
   }
   function sting(kind) {
     if (!ensure()) return;
