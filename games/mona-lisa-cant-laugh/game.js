@@ -21,7 +21,8 @@ const LM = {
   nose: { x: 0.495, y: 0.562 }, mouth: { x: 0.498, y: 0.618 },
   mouthL: { x: 0.428, y: 0.620 }, mouthR: { x: 0.572, y: 0.613 }
 };
-const DEBUG = new URLSearchParams(location.search).has("debug");
+const qs = new URLSearchParams(location.search);
+const DEBUG = qs.has("debug");
 const img = new Image();
 let imgReady = false;
 img.onload = () => { imgReady = true; };
@@ -34,14 +35,18 @@ const EXPRESSIONS = {
   surprised:  { label: "張嘴驚訝", p: { mouthOpen: 0.9, browRaise: 0.9, eyeWide: 0.8 }, lines: ["哇——你差點笑了對不對！", "什麼？你說你不癢？", "喔喔喔，嘴角！"] },
   tongue:     { label: "吐舌", p: { tongue: 1, squint: 0.4, cheek: 0.5 }, lines: ["略——", "達文西沒畫這段，賺到了吧。", "來啊，互相傷害啊。"] },
   pout:       { label: "嘟嘴", p: { pout: 1, browRaise: 0.4, cheek: 0.7 }, lines: ["人家等你笑等到嘴都嘟了。", "這樣也不笑？鐵石心腸。", "嘟——"] },
-  suppressed: { label: "憋笑抖動", p: { suppress: 1, cheek: 0.9, squint: 0.6, shake: 1 }, lines: ["我、我沒有在笑……", "你先笑啦，拜託。", "憋住憋住憋住——"] },
-  zoom:       { label: "突然湊近", p: { zoom: 0.55, eyeWide: 0.7, browRaise: 0.5 }, lines: ["太近了嗎？那我再近一點。", "看清楚，我的毛孔都在笑你。", "哈囉。"] },
+  suppressed: { label: "憋笑", p: { suppress: 1, cheek: 0.9, squint: 0.6 }, lines: ["我、我沒有在笑……", "你先笑啦，拜託。", "憋住憋住憋住——"] },
+  zoom:       { label: "突然湊近", p: { zoom: 0.36, eyeWide: 0.7, browRaise: 0.5 }, lines: ["太近了嗎？那我再近一點。", "看清楚，我的毛孔都在笑你。", "哈囉。"] },
   scrunch:    { label: "臉部糾結", p: { browFurrow: 1, squint: 0.7, noseScrunch: 1, mouthOpen: 0.25 }, lines: ["這張臉，博物館沒看過吧。", "為了你，我豁出去了。", "皺紋是歲月的勳章，笑吧。"] },
   caught:     { label: "抓到你了", p: { squint: 0.9, grin: 1, cheek: 0.8 }, lines: ["抓到你了！", "笑了笑了，我看到了！", "嘴角失守，扣血！"] },
-  waiting:    { label: "歪頭等待", p: { tilt: 0.09, browRaise: 0.5 }, lines: ["人呢？回來面對我。", "躲起來不算撐住喔。", "我在等你，慢慢來。"] }
+  waiting:    { label: "歪頭等待", p: { tilt: 0.09, browRaise: 0.5 }, lines: ["人呢？回來面對我。", "躲起來不算撐住喔。", "我在等你，慢慢來。"] },
+  angry:      { label: "生氣皺臉", p: { anger: 1, browFurrow: 1, squint: 0.32, noseScrunch: 0.85 }, lines: ["你、你給我笑出來！", "五百年沒人敢這樣對我！", "氣死我了，笑啊！"] },
+  laugh:      { label: "誇張大笑", p: { laugh: 1, grin: 1, cheek: 1, squint: 0.65 }, lines: ["哈哈哈哈——你也笑啊！", "我都笑成這樣了，你忍心嗎？", "笑聲是會傳染的喔。"] },
+  sad:        { label: "哀傷哭喪", p: { sad: 1, pout: 0.3 }, lines: ["嗚……你都不笑，我好難過。", "達文西把我畫得這麼憂鬱，你還不逗我。", "哭給你看喔，真的哭喔。"] },
+  fear:       { label: "驚嚇", p: { fear: 1, browRaise: 1, eyeWide: 1, mouthOpen: 0.85 }, lines: ["哇啊啊——嚇到了吧！", "你後面有東西！……騙你的。", "心臟還好嗎？笑一個壓壓驚。"] }
 };
-const ATTACKS = ["brow", "squint", "surprised", "tongue", "pout", "suppressed", "zoom", "scrunch"];
-const PARAM_KEYS = ["browOne","browRaise","browFurrow","squint","eyeWide","mouthOpen","tongue","pout","cheek","suppress","shake","zoom","noseScrunch","grin","tilt"];
+const ATTACKS = ["brow", "squint", "surprised", "tongue", "pout", "suppressed", "zoom", "scrunch", "angry", "laugh", "sad", "fear"];
+const PARAM_KEYS = ["browOne","browRaise","browFurrow","squint","eyeWide","mouthOpen","tongue","pout","cheek","suppress","zoom","noseScrunch","grin","tilt","anger","laugh","sad","fear"];
 
 const state = {
   mode: "idle",            // idle | show | camera
@@ -71,137 +76,213 @@ function pickAttack(now) {
   state.nextAttack = now + base + Math.random() * 1500;
 }
 
-/* ---------- drawing: warp the painting itself, no cartoon overlays ----------
-   Expressions are made only by moving/stretching patches of the original
-   painting (feathered elliptical masks), a skin-toned eyelid shade sampled
-   from the painting, and soft shadow for an open mouth. Nothing is drawn
-   on top as lines or flat colour shapes. */
-const patchCanvas = document.createElement("canvas");
-const pctx = patchCanvas.getContext("2d");
-function drawPatch(cx, cy, rx, ry, dx, dy, scaleX, scaleY, alpha) {
-  if (!imgReady) return;
-  scaleX = scaleX || 1; scaleY = scaleY || 1; alpha = alpha == null ? 1 : alpha;
-  const iw = img.naturalWidth, ih = img.naturalHeight;
-  const dw = Math.max(2, Math.round(rx * 2 * W * scaleX));
-  const dh = Math.max(2, Math.round(ry * 2 * H * scaleY));
-  patchCanvas.width = dw; patchCanvas.height = dh;
-  pctx.clearRect(0, 0, dw, dh);
-  pctx.drawImage(img, (cx - rx) * iw, (cy - ry) * ih, rx * 2 * iw, ry * 2 * ih, 0, 0, dw, dh);
-  pctx.globalCompositeOperation = "destination-in";
-  pctx.save(); pctx.translate(dw / 2, dh / 2); pctx.scale(1, dh / dw);
-  const g = pctx.createRadialGradient(0, 0, dw * 0.18, 0, 0, dw * 0.5);
-  g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(0.72, "rgba(0,0,0,0.92)");
-  g.addColorStop(1, "rgba(0,0,0,0)");
-  pctx.fillStyle = g; pctx.beginPath(); pctx.arc(0, 0, dw * 0.5, 0, Math.PI * 2); pctx.fill();
-  pctx.restore(); pctx.globalCompositeOperation = "source-over";
-  ctx.save(); ctx.globalAlpha = alpha;
-  ctx.drawImage(patchCanvas, cx * W + dx - dw / 2, cy * H + dy - dh / 2);
+/* ---------- drawing: continuous mesh warp of the painting ----------
+   v0.1.1 moved feathered patches of the painting over itself; where a
+   displaced patch overlapped the original, the feather blend showed a
+   ghost copy of the feature (double eyelid / smeared lips) -- the
+   "clipping" look Yi-hen reported. v0.2.0 instead deforms ONE
+   triangulated mesh of the whole painting: every vertex is displaced by
+   a sum of smooth gaussian influences from feature controls (brows,
+   lids, nose, cheeks, mouth corners, jaw...), so skin always follows
+   the feature it belongs to and there are no patch edges at all.
+   Nothing cartoon is drawn on top; the only non-painting pixels are the
+   soft shadow inside an open mouth and the tongue, shaded like paint. */
+const GRID_X = [0,.06,.12,.18,.23,.27,.30,.33,.355,.38,.402,.425,.45,.475,.498,.52,.545,.57,.595,.613,.64,.665,.69,.72,.76,.81,.87,.93,1];
+const GRID_Y = [0,.05,.10,.15,.20,.24,.28,.31,.335,.355,.375,.393,.41,.43,.455,.485,.515,.545,.565,.585,.602,.618,.635,.655,.68,.71,.75,.80,.86,.92,1];
+const baseCanvas = document.createElement("canvas");
+baseCanvas.width = W; baseCanvas.height = H;
+let baseReady = false;
+function buildBase() {
+  baseCanvas.getContext("2d").drawImage(img, 0, 0, W, H);
+  baseReady = true;
+}
+if (imgReady) buildBase(); else img.addEventListener("load", buildBase);
+
+/* Feature controls for one frame: [x, y, radiusPx, dxPx, dyPx]. */
+function buildControls(p, blink, now) {
+  const c = [];
+  const add = (x, y, r, dx, dy) => { if (dx || dy) c.push([x, y, r, dx, dy]); };
+  const cover = Math.min(1, blink * 0.94 + p.squint * 0.42 + p.laugh * 0.3);
+  for (const [eye, brow, side] of [[LM.eyeL, LM.browL, -1], [LM.eyeR, LM.browR, 1]]) {
+    // Gaze: whole eye area drifts a little, iris a little more.
+    add(eye.x, eye.y, 40, state.gazeX * 5, state.gazeY * 2.5);
+    add(eye.x, eye.y, 17, state.gazeX * 6, state.gazeY * 3);
+    // Blink / squint: upper lid skin travels down, lower lid rises --
+    // the eye texture compresses shut instead of a patch sliding over it.
+    add(eye.x, eye.y - 0.020, 34, 0, cover * 34 - p.eyeWide * 9);
+    add(eye.x, eye.y + 0.006, 24, 0, cover * 13);
+    add(eye.x, eye.y + 0.024, 30, 0, -cover * 9 + p.eyeWide * 5);
+    // Brows: raise, one-brow, furrow (inner ends down+in), sad (inner up).
+    const raise = p.browRaise * 14 + (side < 0 ? p.browOne * 18 : -p.browOne * 3);
+    add(brow.x, brow.y, 46, -side * p.browFurrow * 5, -raise + p.browFurrow * 6 + p.anger * 5);
+    const innerX = eye.x - side * -0.052; // toward nose
+    add(innerX, brow.y + 0.004, 30, -side * (p.browFurrow * 7 + p.anger * 4),
+        p.browFurrow * 14 + p.anger * 11 - p.sad * 20 - p.fear * 6);
+    add(brow.x + side * 0.055, brow.y, 30, 0, p.sad * 9 - p.browRaise * 8);
+    // Cheeks rise for grin/laugh, pull in for anger/fear.
+    const cheekX = side < 0 ? 0.365 : 0.640;
+    add(cheekX, 0.522, 78, side * p.cheek * 4 - side * (p.anger * 9 + p.fear * 5),
+        -13 * p.cheek - 6 * p.laugh + 5 * p.anger);
+  }
+  // Nose scrunch: bridge compresses, nostrils flare.
+  add(LM.nose.x, 0.478, 42, 0, -9 * p.noseScrunch - 5 * p.anger);
+  add(LM.nose.x - 0.038, LM.nose.y, 30, -6 * p.noseScrunch, -4 * p.noseScrunch);
+  add(LM.nose.x + 0.038, LM.nose.y, 30,  6 * p.noseScrunch, -4 * p.noseScrunch);
+  add(LM.nose.x, LM.nose.y, 34, 0, -6 * p.noseScrunch);
+  // Forehead / chin pull toward centre when the whole face scrunches.
+  add(0.5, 0.30, 110, 0, 7 * p.anger);
+  add(0.5, 0.72, 90, 0, -7 * p.anger + 5 * p.sad);
+  // Mouth. open drives the jaw; corners carry grin/laugh/sad/anger/pout.
+  const open = Math.max(p.mouthOpen, p.tongue * 0.55, p.laugh * 0.2);
+    for (const [corner, side] of [[LM.mouthL, -1], [LM.mouthR, 1]]) {
+    add(corner.x, corner.y, 44,
+        side * (p.grin * 11 + p.laugh * 15) - side * (p.pout * 27 + p.fear * 9 + p.sad * 4),
+        -(p.grin * 11 + p.laugh * 19) + p.sad * 23 + p.anger * 13 + p.pout * 4);
+    // Skin beside the mouth follows the corners (no isolated lip blob).
+    add(corner.x + side * 0.055, corner.y - 0.012, 52,
+        side * (p.grin * 6 + p.laugh * 8) - side * p.pout * 13,
+        -(p.grin * 6 + p.laugh * 10) + p.sad * 8);
+  }
+  add(LM.mouth.x, 0.600, 40, 0, -9 * p.pout - 4 * open + 5 * p.suppress + 4 * p.anger);
+  add(LM.mouth.x, 0.640, 42, 0, 12 * p.pout + 27 * open - 5 * p.suppress + 9 * p.sad);
+  add(LM.mouth.x, 0.700, 70, 0, 36 * open - 4 * p.anger);
+  add(0.420, 0.680, 56, 0, 19 * open);
+  add(0.580, 0.680, 56, 0, 19 * open);
+  return { controls: c, open };
+}
+function displace(x, y, controls) {
+  let dx = 0, dy = 0;
+  const px = x * W, py = y * H;
+  for (let i = 0; i < controls.length; i++) {
+    const c = controls[i];
+    const ddx = px - c[0] * W, ddy = py - c[1] * H;
+    const r = c[2];
+    const w = Math.exp(-(ddx * ddx + ddy * ddy) / (2 * r * r));
+    if (w > 0.003) { dx += c[3] * w; dy += c[4] * w; }
+  }
+  return [px + dx, py + dy];
+}
+/* Affine-map one source triangle of the base painting onto its displaced
+   destination triangle. Slightly expanded clip hides hairline seams. */
+function tri(s0, s1, s2, d0, d1, d2) {
+  const det = (s1[0] - s0[0]) * (s2[1] - s0[1]) - (s2[0] - s0[0]) * (s1[1] - s0[1]);
+  if (!det) return;
+  const a = ((d1[0] - d0[0]) * (s2[1] - s0[1]) - (d2[0] - d0[0]) * (s1[1] - s0[1])) / det;
+  const b = ((d1[1] - d0[1]) * (s2[1] - s0[1]) - (d2[1] - d0[1]) * (s1[1] - s0[1])) / det;
+  const c = ((d2[0] - d0[0]) * (s1[0] - s0[0]) - (d1[0] - d0[0]) * (s2[0] - s0[0])) / det;
+  const d = ((d2[1] - d0[1]) * (s1[0] - s0[0]) - (d1[1] - d0[1]) * (s2[0] - s0[0])) / det;
+  const e = d0[0] - a * s0[0] - c * s0[1];
+  const f = d0[1] - b * s0[0] - d * s0[1];
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(d0[0], d0[1]); ctx.lineTo(d1[0], d1[1]); ctx.lineTo(d2[0], d2[1]);
+  ctx.closePath(); ctx.clip();
+  ctx.transform(a, b, c, d, e, f);
+  ctx.drawImage(baseCanvas, 0, 0);
   ctx.restore();
 }
 function softShadow(x, y, rx, ry, rgb, alpha) {
   const g = ctx.createRadialGradient(x, y, 1, x, y, rx);
   g.addColorStop(0, `rgba(${rgb},${alpha})`);
-  g.addColorStop(0.75, `rgba(${rgb},${alpha * 0.75})`);
+  g.addColorStop(0.72, `rgba(${rgb},${alpha * 0.8})`);
   g.addColorStop(1, `rgba(${rgb},0)`);
   ctx.save(); ctx.translate(x, y); ctx.scale(1, ry / rx); ctx.translate(-x, -y);
   ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rx, 0, Math.PI * 2); ctx.fill(); ctx.restore();
 }
-function drawEye(c, p, blink) {
-  // Move her real eye patch a few px with the gaze; iris stays in the socket.
-  drawPatch(c.x, c.y, 0.060, 0.032, state.gazeX * 7, state.gazeY * 3,
-            1, 1 + p.eyeWide * 0.28, 0.96);
-  // Deepen the real pupil slightly so gaze direction reads on a phone.
-  const px = c.x * W + state.gazeX * 11, py = c.y * H + state.gazeY * 4;
-  softShadow(px, py, 9, 11, "26,16,10", 0.42);
-  // Eyelid: her own upper-lid skin patch slides down over the eye
-  // (painting texture, feathered) for blink / squint.
-  const cover = Math.min(1, blink * 0.96 + p.squint * 0.44);
-  if (cover > 0.03) {
-    drawPatch(c.x, c.y - 0.032, 0.060, 0.034, 0, cover * 40, 1, 1 + cover * 0.25, 0.97);
-    if (p.squint > 0.2) // lower lid rises when squinting
-      drawPatch(c.x, c.y + 0.034, 0.058, 0.030, 0, -p.squint * 15, 1, 1, 0.92);
-  }
-}
-function drawBrow(c, p, side) {
-  const raise = p.browRaise * 13 + (side < 0 ? p.browOne * 17 : -p.browOne * 3);
-  const furrowDy = p.browFurrow * 7, furrowDx = -side * p.browFurrow * 6;
-  drawPatch(c.x, c.y, 0.062, 0.024, furrowDx, -raise + furrowDy, 1, 1, 0.94);
-}
-function drawMouth(p, now) {
-  const m = LM.mouth, x = m.x * W, y = m.y * H;
-  const open = Math.max(p.mouthOpen, p.tongue * 0.55);
-  if (open > 0.06) {
-    // Jaw drops: chin/lower-lip area of the painting slides down.
-    drawPatch(m.x, 0.665, 0.095, 0.050, 0, open * 30, 1, 1, 0.95);
-    // Mouth cavity as soft oil-paint shadow, no drawn teeth/tongue shapes.
-    softShadow(x, y + open * 14, 34 + open * 18, 10 + open * 42, "34,16,12", 0.92);
-    softShadow(x, y + open * 20, 20 + open * 10, 6 + open * 20, "74,32,28", 0.55);
-    // Her real lower lip rides on the dropped jaw.
-    drawPatch(m.x, 0.640, 0.070, 0.022, 0, open * 27, 1, 1, 0.92);
-  }
+function drawMouthInterior(p, open) {
+  if (open < 0.08) return;
+  const x = LM.mouth.x * W, y = LM.mouth.y * H;
+  const rx = (30 + open * 18) * (1 - p.fear * 0.42), ry = 6 + open * 36;
+  softShadow(x, y + open * 15, rx, ry, "36,18,14", 0.9);
+  softShadow(x, y + open * 22, rx * 0.55, ry * 0.55, "72,30,26", 0.5);
   if (p.tongue > 0.05) {
-    // Tongue = her own lip flesh stretched downward out of the mouth.
-    drawPatch(m.x, 0.628, 0.041, 0.017, 0, 27 * p.tongue, 0.95, 1 + 3.1 * p.tongue, 0.96);
-  }
-  // The lips themselves: widen for grin, pucker for pout, tremble to suppress.
-  const tremble = p.suppress ? Math.sin(now / 46) * 2.4 * p.suppress : 0;
-  if (open < 0.35) drawPatch(m.x, m.y, 0.098, 0.036, tremble, -p.grin * 3,
-            1 + p.grin * 0.17 - p.pout * 0.38,
-            1 + p.pout * 0.55 + p.suppress * 0.18, 0.96 * (1 - open));
-  // Mouth corners lift with a grin / cheek raise.
-  const lift = p.grin * 11 + p.cheek * 5;
-  if (lift > 0.5) {
-    drawPatch(LM.mouthL.x, LM.mouthL.y, 0.034, 0.024, -p.grin * 5, -lift, 1, 1, 0.9);
-    drawPatch(LM.mouthR.x, LM.mouthR.y, 0.034, 0.024, p.grin * 5, -lift, 1, 1, 0.9);
-  }
-}
-function drawFaceWarp(p) {
-  // Cheeks rise, nose bridge scrunches -- all painting patches, no lines.
-  if (p.cheek > 0.04) {
-    drawPatch(0.365, 0.525, 0.075, 0.052, 0, -9 * p.cheek, 1.02, 1, 0.85 * p.cheek + 0.1);
-    drawPatch(0.640, 0.518, 0.075, 0.052, 0, -9 * p.cheek, 1.02, 1, 0.85 * p.cheek + 0.1);
-  }
-  if (p.noseScrunch > 0.04) {
-    drawPatch(LM.nose.x, 0.505, 0.048, 0.048, 0, -7 * p.noseScrunch, 1, 0.94, 0.9);
-    drawPatch(LM.nose.x, LM.nose.y, 0.052, 0.030, 0, -4 * p.noseScrunch, 1.06, 1, 0.9);
+    // Tongue: paint-shaded flesh shape emerging between the real lips,
+    // textured with a feathered strip of her own lip colour.
+    const len = 54 * p.tongue, wid = 23 + 5 * p.tongue, top = y + 2;
+    const g = ctx.createLinearGradient(x, top, x, top + len);
+    g.addColorStop(0, "rgba(122,58,48,0.96)");
+    g.addColorStop(0.55, "rgba(158,84,66,0.96)");
+    g.addColorStop(1, "rgba(104,46,40,0.96)");
+    ctx.save();
+    ctx.shadowColor = "rgba(60,26,20,0.55)"; ctx.shadowBlur = 7;
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(x - wid, top);
+    ctx.quadraticCurveTo(x - wid, top + len * 0.72, x, top + len);
+    ctx.quadraticCurveTo(x + wid, top + len * 0.72, x + wid, top);
+    ctx.quadraticCurveTo(x, top + len * 0.16, x - wid, top);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.globalAlpha = 0.30; ctx.clip();
+    ctx.drawImage(baseCanvas, x - wid, LM.mouth.y * H - 16, wid * 2, 30,
+                  x - wid, top, wid * 2, len);
+    ctx.restore();
+    softShadow(x, top + len * 0.42, wid * 0.42, len * 0.34, "70,30,26", 0.35);
   }
 }
+function drawWarped(p, blink, now) {
+  const { controls, open } = buildControls(p, blink, now);
+  const nx = GRID_X.length, ny = GRID_Y.length;
+  const dst = new Array(nx * ny);
+  for (let j = 0; j < ny; j++)
+    for (let i = 0; i < nx; i++)
+      dst[j * nx + i] = displace(GRID_X[i], GRID_Y[j], controls);
+  const src = (i, j) => [GRID_X[i] * W, GRID_Y[j] * H];
+  // Base first; only triangles that actually moved are redrawn warped.
+  // Displacement falls off smoothly to zero, so skipped triangles are
+  // identity-mapped and the base underneath is already correct -- this
+  // keeps per-frame triangle count low enough for phone Safari.
+  ctx.drawImage(baseCanvas, 0, 0);
+  for (let j = 0; j < ny - 1; j++) {
+    for (let i = 0; i < nx - 1; i++) {
+      const a = j * nx + i, b = a + 1, cc = a + nx, d = cc + 1;
+      const moved = Math.max(
+        Math.abs(dst[a][0] - GRID_X[i] * W), Math.abs(dst[a][1] - GRID_Y[j] * H),
+        Math.abs(dst[b][0] - GRID_X[i + 1] * W), Math.abs(dst[b][1] - GRID_Y[j] * H),
+        Math.abs(dst[cc][0] - GRID_X[i] * W), Math.abs(dst[cc][1] - GRID_Y[j + 1] * H),
+        Math.abs(dst[d][0] - GRID_X[i + 1] * W), Math.abs(dst[d][1] - GRID_Y[j + 1] * H));
+      if (moved < 0.6) continue;
+      tri(src(i, j), src(i + 1, j), src(i, j + 1), dst[a], dst[b], dst[cc]);
+      tri(src(i + 1, j), src(i + 1, j + 1), src(i, j + 1), dst[b], dst[d], dst[cc]);
+    }
+  }
+  drawMouthInterior(p, open);
+}
+let lastRender = performance.now(), perfFrames = 0, perfMs = 0;
 function render(now) {
   requestAnimationFrame(render);
-  // ease params + gaze toward targets
-  PARAM_KEYS.forEach(k => { state.params[k] += (state.target[k] - state.params[k]) * 0.09; });
-  state.gazeX += (state.gazeTX - state.gazeX) * 0.12;
-  state.gazeY += (state.gazeTY - state.gazeY) * 0.12;
+  const t0 = performance.now();
+  const dt = Math.min(0.05, (now - lastRender) / 1000); lastRender = now;
+  // Frame-rate independent easing toward expression targets + gaze.
+  const ease = 1 - Math.exp(-dt * 7), gazeEase = 1 - Math.exp(-dt * 9);
+  PARAM_KEYS.forEach(k => {
+    const e = k === "zoom" ? 1 - Math.exp(-dt * 3.2) : ease;
+    state.params[k] += (state.target[k] - state.params[k]) * e;
+  });
+  state.gazeX += (state.gazeTX - state.gazeX) * gazeEase;
+  state.gazeY += (state.gazeTY - state.gazeY) * gazeEase;
   const p = state.params;
   ctx.fillStyle = "#241b12"; ctx.fillRect(0, 0, W, H);
-  if (!imgReady) return;
+  if (!imgReady || !baseReady) { tick(now); return; }
   const zoom = 1 + p.zoom + state.proximity * 0.16;
-  const shakeX = p.shake ? Math.sin(now / 34) * 4 * p.shake : 0;
-  const shakeY = p.shake ? Math.cos(now / 41) * 3 * p.shake : 0;
   ctx.save();
-  ctx.translate(W / 2 + shakeX + state.gazeX * 7, H * 0.44 + shakeY);
+  ctx.translate(W / 2 + state.gazeX * 7, H * 0.44);
   ctx.rotate(p.tilt + state.gazeX * 0.018);
   ctx.scale(zoom, zoom);
   ctx.translate(-W / 2, -H * 0.44);
-  // horizontal-slice warp: rows near the mouth/cheeks pull with expression
-  const slices = 56, sh = H / slices;
-  const iw = img.naturalWidth, ih = img.naturalHeight;
-  for (let i = 0; i < slices; i++) {
-    const sy = i * sh, yn = sy / H;
-    const mouthPull = Math.exp(-Math.pow((yn - LM.mouth.y) / 0.07, 2)) * (p.grin * 5 - p.pout * 4);
-    const cheekPull = Math.exp(-Math.pow((yn - 0.52) / 0.09, 2)) * p.cheek * 3;
-    const jitter = p.shake ? Math.sin(now / 47 + i * 1.7) * 2.2 * p.shake : 0;
-    // Source rect in image pixels, dest rect in canvas pixels: same
-    // normalized band on both sides, so features land where LM says.
-    ctx.drawImage(img, 0, yn * ih, iw, (sh / H) * ih + 1,
-                  mouthPull + cheekPull + jitter - 6, sy, W + 12, sh + 1);
+  // Blink: 230ms, fast close / slower open, never a hard pop.
+  let blink = 0;
+  if (now < state.blinkUntil) {
+    const t = 1 - (state.blinkUntil - now) / 230;
+    blink = t < 0.38 ? t / 0.38 : 1 - (t - 0.38) / 0.62;
+    blink = blink * blink * (3 - 2 * blink);
   }
-  const blink = now < state.blinkUntil ? Math.sin(Math.min(1, (state.blinkUntil - now) / 170) * Math.PI) : 0;
-  if (now > state.blinkAt) { state.blinkUntil = now + 170; state.blinkAt = now + 2400 + Math.random() * 2800; }
-  drawFaceWarp(p);
-  drawBrow(LM.browL, p, -1); drawBrow(LM.browR, p, 1);
-  drawEye(LM.eyeL, p, blink); drawEye(LM.eyeR, p, blink);
-  drawMouth(p, now);
+  if (now > state.blinkAt && !qs.has("blink")) {
+    state.blinkUntil = now + 230;
+    state.blinkAt = now + 2400 + Math.random() * 2800;
+  }
+  if (qs.has("blink")) blink = Math.min(1, Math.max(0, parseFloat(qs.get("blink")) || 0));
+  drawWarped(p, blink, now);
   if (DEBUG) {
     ctx.strokeStyle = "#ff3860"; ctx.lineWidth = 2;
     Object.values(LM).forEach(pt => {
@@ -212,6 +293,10 @@ function render(now) {
     });
   }
   ctx.restore();
+  if (qs.has("perf")) {
+    perfMs += performance.now() - t0; perfFrames++; window.__perf = { frames: perfFrames, avgMs: perfMs / perfFrames };
+    if (perfFrames === 180) statusEl.textContent = "render avg ms: " + (perfMs / perfFrames).toFixed(2);
+  }
   tick(now);
 }
 
@@ -368,13 +453,13 @@ setExpression("serious", "……");
 requestAnimationFrame(render);
 /* Screenshot/debug hooks: ?show=1&expr=tongue opens the showcase on a
    fixed expression; ?debug=1 draws landmark crosses. */
-const qs = new URLSearchParams(location.search);
 if (qs.has("show")) {
   startShow();
   const fixed = qs.get("expr");
   if (fixed && EXPRESSIONS[fixed]) {
     setExpression(fixed);
     state.nextAttack = performance.now() + 1e9; state.blinkAt = performance.now() + 1e9;
-    PARAM_KEYS.forEach(k => { state.params[k] = state.target[k]; });
+    const mix = qs.has("mix") ? Math.min(1, Math.max(0, parseFloat(qs.get("mix")) || 0)) : 1;
+    PARAM_KEYS.forEach(k => { state.params[k] = state.target[k] * mix; });
   }
 }
