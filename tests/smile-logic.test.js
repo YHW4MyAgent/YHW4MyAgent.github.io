@@ -189,6 +189,38 @@ assert.ok(kinds.wrong > 0 && kinds.repeat > 0, "chaos wrong/repeat notes");
 assert.ok(kinds.overblow > 0, "recorder squeaks present (default voice)");
 assert.ok(!kinds.falsetto && !kinds.laugh, "no tenor kinds in recorder voice");
 assert.ok(cueOverblows / 300 >= 1.5, "cue squeaks present: " + (cueOverblows/300).toFixed(2));
+// v0.13.0: every accent-point squeak shouts 「蛤」; random squeaks
+// only occasionally do. Rate/volume variation stays in design range.
+{
+  let cueHa = 0, cueTotal = 0, randHa = 0, randTotal = 0, haPerRun = [];
+  for (let run = 0; run < 300; run++) {
+    const notes = M.schedule(mulberry32(5000 + run)).notes;
+    let runHa = 0;
+    for (const n of notes) {
+      if (n.ha) {
+        runHa++;
+        assert.strictEqual(n.kind, "overblow", "ha only on squeaks");
+        assert.ok(n.haRate >= 0.9 && n.haRate <= 1.15, "ha rate range");
+        assert.ok(n.haVel >= 0.55 && n.haVel <= 0.8, "ha volume capped");
+        assert.ok(n.t < 45, "no ha in stutter segment");
+      }
+      if (n.kind === "overblow" && n.cueExpr) { cueTotal++; if (n.ha) cueHa++; }
+      if (n.kind === "overblow" && !n.cueExpr) { randTotal++; if (n.ha) randHa++; }
+    }
+    haPerRun.push(runHa);
+  }
+  assert.strictEqual(cueHa, cueTotal, "every accent squeak shouts ha");
+  assert.ok(cueTotal / 300 >= 1.5, "accent ha present: " + (cueTotal/300).toFixed(2));
+  assert.ok(randHa > 0 && randHa / randTotal < 0.4,
+    "random squeaks occasionally ha: " + (randHa/randTotal).toFixed(2));
+  const avgHa = haPerRun.reduce((a, b) => a + b, 0) / 300;
+  assert.ok(avgHa >= 2 && avgHa <= 8, "ha per run sane: " + avgHa.toFixed(2));
+  const ten = M.schedule(mulberry32(42), null, { voice: "tenor" }).notes;
+  assert.ok(!ten.some(n => n.ha), "no ha in tenor voice");
+  console.log("ha tests passed (accent ha/run:", (cueTotal/300).toFixed(2),
+    "| random ha rate:", (randHa/randTotal).toFixed(2),
+    "| total ha/run:", avgHa.toFixed(2) + ")");
+}
 // Mean step: normal > nervous > chaos (speeding up), stutter slowest.
 const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
 assert.ok(mean(segSteps.normal) > mean(segSteps.nervous) &&
