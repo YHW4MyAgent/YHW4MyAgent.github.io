@@ -9,10 +9,19 @@ const overlay = $("overlay"), overlayTitle = $("overlayTitle"), overlayText = $(
 const W = canvas.width, H = canvas.height;
 
 // Landmarks on the cropped painting (normalized), measured from the source image.
+/* All landmarks are normalized coordinates relative to the cropped
+   painting itself (0..1 on both axes). Every draw call maps them through
+   the same W/H, and every drawImage source rect is computed from the
+   image's natural size -- never from canvas pixels. (v0.1.0 bug: slice
+   warp used canvas 800x929 as source coords for a 640x743 image, so the
+   painting rendered at 743px tall while overlays used 929px.) */
 const LM = {
-  eyeL: { x: 0.4004, y: 0.4027 }, eyeR: { x: 0.6124, y: 0.3952 },
-  nose: { x: 0.4826, y: 0.5615 }, mouth: { x: 0.4921, y: 0.6215 }
+  eyeL: { x: 0.402, y: 0.396 }, eyeR: { x: 0.613, y: 0.393 },
+  browL: { x: 0.395, y: 0.360 }, browR: { x: 0.620, y: 0.352 },
+  nose: { x: 0.495, y: 0.562 }, mouth: { x: 0.498, y: 0.618 },
+  mouthL: { x: 0.428, y: 0.620 }, mouthR: { x: 0.572, y: 0.613 }
 };
+const DEBUG = new URLSearchParams(location.search).has("debug");
 const img = new Image();
 let imgReady = false;
 img.onload = () => { imgReady = true; };
@@ -62,144 +71,99 @@ function pickAttack(now) {
   state.nextAttack = now + base + Math.random() * 1500;
 }
 
-/* ---------- drawing ---------- */
-function skinPatch(x, y, rx, ry, alpha) {
-  const g = ctx.createRadialGradient(x, y, 2, x, y, rx);
-  g.addColorStop(0, `rgba(205,164,130,${alpha})`);
-  g.addColorStop(1, "rgba(205,164,130,0)");
+/* ---------- drawing: warp the painting itself, no cartoon overlays ----------
+   Expressions are made only by moving/stretching patches of the original
+   painting (feathered elliptical masks), a skin-toned eyelid shade sampled
+   from the painting, and soft shadow for an open mouth. Nothing is drawn
+   on top as lines or flat colour shapes. */
+const patchCanvas = document.createElement("canvas");
+const pctx = patchCanvas.getContext("2d");
+function drawPatch(cx, cy, rx, ry, dx, dy, scaleX, scaleY, alpha) {
+  if (!imgReady) return;
+  scaleX = scaleX || 1; scaleY = scaleY || 1; alpha = alpha == null ? 1 : alpha;
+  const iw = img.naturalWidth, ih = img.naturalHeight;
+  const dw = Math.max(2, Math.round(rx * 2 * W * scaleX));
+  const dh = Math.max(2, Math.round(ry * 2 * H * scaleY));
+  patchCanvas.width = dw; patchCanvas.height = dh;
+  pctx.clearRect(0, 0, dw, dh);
+  pctx.drawImage(img, (cx - rx) * iw, (cy - ry) * ih, rx * 2 * iw, ry * 2 * ih, 0, 0, dw, dh);
+  pctx.globalCompositeOperation = "destination-in";
+  pctx.save(); pctx.translate(dw / 2, dh / 2); pctx.scale(1, dh / dw);
+  const g = pctx.createRadialGradient(0, 0, dw * 0.18, 0, 0, dw * 0.5);
+  g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(0.72, "rgba(0,0,0,0.92)");
+  g.addColorStop(1, "rgba(0,0,0,0)");
+  pctx.fillStyle = g; pctx.beginPath(); pctx.arc(0, 0, dw * 0.5, 0, Math.PI * 2); pctx.fill();
+  pctx.restore(); pctx.globalCompositeOperation = "source-over";
+  ctx.save(); ctx.globalAlpha = alpha;
+  ctx.drawImage(patchCanvas, cx * W + dx - dw / 2, cy * H + dy - dh / 2);
+  ctx.restore();
+}
+function softShadow(x, y, rx, ry, rgb, alpha) {
+  const g = ctx.createRadialGradient(x, y, 1, x, y, rx);
+  g.addColorStop(0, `rgba(${rgb},${alpha})`);
+  g.addColorStop(0.75, `rgba(${rgb},${alpha * 0.75})`);
+  g.addColorStop(1, `rgba(${rgb},0)`);
   ctx.save(); ctx.translate(x, y); ctx.scale(1, ry / rx); ctx.translate(-x, -y);
   ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rx, 0, Math.PI * 2); ctx.fill(); ctx.restore();
 }
 function drawEye(c, p, blink) {
-  const x = c.x * W, y = c.y * H;
-  const open = Math.max(0.06, (1 - blink) * (1 - p.squint * 0.72) * (1 + p.eyeWide * 0.35));
-  const rx = 40, ry = 17 * open + 2;
-  skinPatch(x, y, 52, 30, 0.5);
-  ctx.save();
-  ctx.beginPath(); ctx.ellipse(x, y, rx, Math.max(ry, 3), 0, 0, Math.PI * 2); ctx.clip();
-  ctx.fillStyle = "#e8dcc8"; ctx.fillRect(x - rx, y - 22, rx * 2, 44);
-  const ix = x + state.gazeX * 15, iy = y + state.gazeY * 7;
-  ctx.fillStyle = "#4a3220"; ctx.beginPath(); ctx.arc(ix, iy, 14.5, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#140d08"; ctx.beginPath(); ctx.arc(ix, iy, 6.5, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "rgba(255,250,240,.85)"; ctx.beginPath(); ctx.arc(ix - 4, iy - 5, 2.6, 0, Math.PI * 2); ctx.fill();
-  // eyelid
-  ctx.fillStyle = "rgba(190,148,112,.92)";
-  ctx.fillRect(x - rx - 2, y - 24, rx * 2 + 4, 24 - ry + blink * 22);
-  ctx.restore();
-  ctx.strokeStyle = "rgba(70,45,28,.75)"; ctx.lineWidth = 3; ctx.lineCap = "round";
-  ctx.beginPath(); ctx.ellipse(x, y, rx, Math.max(ry, 3), 0, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
-  if (p.squint > 0.4) { // crow's feet
-    ctx.lineWidth = 2; ctx.strokeStyle = `rgba(90,60,38,${0.35 * p.squint})`;
-    const dir = c === LM.eyeL ? -1 : 1;
-    for (let i = -1; i <= 1; i++) {
-      ctx.beginPath(); ctx.moveTo(x + dir * rx, y + i * 5);
-      ctx.lineTo(x + dir * (rx + 20), y + i * 11); ctx.stroke();
-    }
+  // Move her real eye patch a few px with the gaze; iris stays in the socket.
+  drawPatch(c.x, c.y, 0.060, 0.032, state.gazeX * 7, state.gazeY * 3,
+            1, 1 + p.eyeWide * 0.28, 0.96);
+  // Deepen the real pupil slightly so gaze direction reads on a phone.
+  const px = c.x * W + state.gazeX * 11, py = c.y * H + state.gazeY * 4;
+  softShadow(px, py, 9, 11, "26,16,10", 0.42);
+  // Eyelid: her own upper-lid skin patch slides down over the eye
+  // (painting texture, feathered) for blink / squint.
+  const cover = Math.min(1, blink * 0.96 + p.squint * 0.44);
+  if (cover > 0.03) {
+    drawPatch(c.x, c.y - 0.032, 0.060, 0.034, 0, cover * 40, 1, 1 + cover * 0.25, 0.97);
+    if (p.squint > 0.2) // lower lid rises when squinting
+      drawPatch(c.x, c.y + 0.034, 0.058, 0.030, 0, -p.squint * 15, 1, 1, 0.92);
   }
 }
 function drawBrow(c, p, side) {
-  const x = c.x * W, y = c.y * H - 44;
-  const raise = p.browRaise * 16 + (side < 0 ? p.browOne * 22 : p.browOne * -4);
-  const furrow = p.browFurrow * 10;
-  ctx.strokeStyle = "rgba(74,50,30,.88)"; ctx.lineWidth = 7; ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(x - 42, y - raise * 0.4 + furrow * (side < 0 ? 0.4 : 1));
-  ctx.quadraticCurveTo(x, y - 12 - raise, x + 42, y - raise * 0.4 + furrow * (side < 0 ? 1 : 0.4));
-  ctx.stroke();
+  const raise = p.browRaise * 13 + (side < 0 ? p.browOne * 17 : -p.browOne * 3);
+  const furrowDy = p.browFurrow * 7, furrowDx = -side * p.browFurrow * 6;
+  drawPatch(c.x, c.y, 0.062, 0.024, furrowDx, -raise + furrowDy, 1, 1, 0.94);
 }
 function drawMouth(p, now) {
-  const x = LM.mouth.x * W, y = LM.mouth.y * H;
-  skinPatch(x, y, 86, 46, 0.62);
-  ctx.lineCap = "round";
-  if (p.mouthOpen > 0.08) {
-    const w = 34 + p.mouthOpen * 22, h = 12 + p.mouthOpen * 46;
-    ctx.fillStyle = "#5e2a22";
-    ctx.beginPath(); ctx.ellipse(x, y + h * 0.25, w, h, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "#e9e0cd";
-    ctx.beginPath(); ctx.ellipse(x, y + h * 0.25 - h * 0.72, w * 0.8, h * 0.3, 0, 0, Math.PI); ctx.fill();
-    ctx.fillStyle = "#a85a52";
-    ctx.beginPath(); ctx.ellipse(x, y + h * 0.25 + h * 0.62, w * 0.62, h * 0.34, 0, 0, Math.PI * 2); ctx.fill();
-  } else if (p.pout > 0.08) {
-    const r = 13 + p.pout * 9;
-    ctx.fillStyle = "#9c5a4a";
-    ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.82, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "#6e3a30";
-    ctx.beginPath(); ctx.ellipse(x, y, r * 0.42, r * 0.34, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = "rgba(90,55,38,.5)"; ctx.lineWidth = 2.5;
-    [-1, 1].forEach(s => { ctx.beginPath(); ctx.moveTo(x + s * (r + 8), y - 8); ctx.quadraticCurveTo(x + s * (r + 22), y, x + s * (r + 8), y + 10); ctx.stroke(); });
-  } else {
-    const w = 58 + p.grin * 26;
-    const lift = p.grin * 14 + p.suppress * 4;
-    ctx.strokeStyle = "rgba(110,58,44,.92)"; ctx.lineWidth = 5;
-    ctx.beginPath();
-    if (p.suppress > 0.3) { // wavy held-back laugh
-      const amp = 5 * p.suppress, f = now / 55;
-      ctx.moveTo(x - w, y - lift * 0.4);
-      for (let i = 1; i <= 12; i++) ctx.lineTo(x - w + (2 * w * i) / 12, y - lift * 0.4 + Math.sin(f + i * 1.6) * amp);
-    } else {
-      ctx.moveTo(x - w, y - lift);
-      ctx.quadraticCurveTo(x, y + 10 + p.grin * 12, x + w, y - lift);
-    }
-    ctx.stroke();
-    if (p.grin > 0.3) { // teeth hint
-      ctx.fillStyle = `rgba(238,230,214,${0.75 * p.grin})`;
-      ctx.beginPath(); ctx.ellipse(x, y + 4, w * 0.62, 9 * p.grin, 0, 0, Math.PI); ctx.fill();
-    }
+  const m = LM.mouth, x = m.x * W, y = m.y * H;
+  const open = Math.max(p.mouthOpen, p.tongue * 0.55);
+  if (open > 0.06) {
+    // Jaw drops: chin/lower-lip area of the painting slides down.
+    drawPatch(m.x, 0.665, 0.095, 0.050, 0, open * 30, 1, 1, 0.95);
+    // Mouth cavity as soft oil-paint shadow, no drawn teeth/tongue shapes.
+    softShadow(x, y + open * 14, 34 + open * 18, 10 + open * 42, "34,16,12", 0.92);
+    softShadow(x, y + open * 20, 20 + open * 10, 6 + open * 20, "74,32,28", 0.55);
+    // Her real lower lip rides on the dropped jaw.
+    drawPatch(m.x, 0.640, 0.070, 0.022, 0, open * 27, 1, 1, 0.92);
   }
   if (p.tongue > 0.05) {
-    const tw = 30 * p.tongue, th = 58 * p.tongue, ty = y + 8;
-    ctx.fillStyle = "#c06a68";
-    ctx.beginPath();
-    ctx.moveTo(x - tw, ty);
-    ctx.quadraticCurveTo(x - tw, ty + th, x, ty + th);
-    ctx.quadraticCurveTo(x + tw, ty + th, x + tw, ty);
-    ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = "rgba(130,60,58,.65)"; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(x, ty + 8); ctx.lineTo(x, ty + th - 12); ctx.stroke();
+    // Tongue = her own lip flesh stretched downward out of the mouth.
+    drawPatch(m.x, 0.628, 0.041, 0.017, 0, 27 * p.tongue, 0.95, 1 + 3.1 * p.tongue, 0.96);
+  }
+  // The lips themselves: widen for grin, pucker for pout, tremble to suppress.
+  const tremble = p.suppress ? Math.sin(now / 46) * 2.4 * p.suppress : 0;
+  if (open < 0.35) drawPatch(m.x, m.y, 0.098, 0.036, tremble, -p.grin * 3,
+            1 + p.grin * 0.17 - p.pout * 0.38,
+            1 + p.pout * 0.55 + p.suppress * 0.18, 0.96 * (1 - open));
+  // Mouth corners lift with a grin / cheek raise.
+  const lift = p.grin * 11 + p.cheek * 5;
+  if (lift > 0.5) {
+    drawPatch(LM.mouthL.x, LM.mouthL.y, 0.034, 0.024, -p.grin * 5, -lift, 1, 1, 0.9);
+    drawPatch(LM.mouthR.x, LM.mouthR.y, 0.034, 0.024, p.grin * 5, -lift, 1, 1, 0.9);
   }
 }
-function drawFaceDetails(p, now) {
-  // cheeks
-  if (p.cheek > 0.05) {
-    [[0.345, 0.5], [0.655, 0.49]].forEach(([cx, cy]) => {
-      const g = ctx.createRadialGradient(cx * W, cy * H, 4, cx * W, cy * H, 74);
-      g.addColorStop(0, `rgba(198,110,92,${0.34 * p.cheek})`); g.addColorStop(1, "rgba(198,110,92,0)");
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx * W, cy * H, 74, 0, Math.PI * 2); ctx.fill();
-    });
+function drawFaceWarp(p) {
+  // Cheeks rise, nose bridge scrunches -- all painting patches, no lines.
+  if (p.cheek > 0.04) {
+    drawPatch(0.365, 0.525, 0.075, 0.052, 0, -9 * p.cheek, 1.02, 1, 0.85 * p.cheek + 0.1);
+    drawPatch(0.640, 0.518, 0.075, 0.052, 0, -9 * p.cheek, 1.02, 1, 0.85 * p.cheek + 0.1);
   }
-  // forehead wrinkles + nose scrunch + nasolabial folds: the "muscle" lines
-  ctx.strokeStyle = "rgba(96,64,40,.55)"; ctx.lineWidth = 2.5; ctx.lineCap = "round";
-  const wrinkle = Math.max(p.browRaise, p.browFurrow, p.noseScrunch);
-  if (wrinkle > 0.15) {
-    for (let i = 0; i < 3; i++) {
-      ctx.globalAlpha = wrinkle * (0.5 - i * 0.12);
-      ctx.beginPath();
-      ctx.moveTo(W * 0.36, H * (0.245 + i * 0.028));
-      ctx.quadraticCurveTo(W * 0.5, H * (0.232 + i * 0.028), W * 0.64, H * (0.24 + i * 0.028));
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-  }
-  if (p.noseScrunch > 0.1) {
-    ctx.globalAlpha = p.noseScrunch * 0.7;
-    [-1, 1].forEach(s => {
-      ctx.beginPath();
-      ctx.moveTo(LM.nose.x * W + s * 12, H * 0.475);
-      ctx.quadraticCurveTo(LM.nose.x * W + s * 40, H * 0.5, LM.nose.x * W + s * 30, H * 0.535);
-      ctx.stroke();
-    });
-    ctx.globalAlpha = 1;
-  }
-  const fold = Math.max(p.cheek, p.grin, p.suppress);
-  if (fold > 0.15) {
-    ctx.globalAlpha = fold * 0.55;
-    [-1, 1].forEach(s => {
-      ctx.beginPath();
-      ctx.moveTo(LM.mouth.x * W + s * 52, LM.mouth.y * H - 34);
-      ctx.quadraticCurveTo(LM.mouth.x * W + s * 78, LM.mouth.y * H - 6, LM.mouth.x * W + s * 62, LM.mouth.y * H + 26);
-      ctx.stroke();
-    });
-    ctx.globalAlpha = 1;
+  if (p.noseScrunch > 0.04) {
+    drawPatch(LM.nose.x, 0.505, 0.048, 0.048, 0, -7 * p.noseScrunch, 1, 0.94, 0.9);
+    drawPatch(LM.nose.x, LM.nose.y, 0.052, 0.030, 0, -4 * p.noseScrunch, 1.06, 1, 0.9);
   }
 }
 function render(now) {
@@ -221,19 +185,32 @@ function render(now) {
   ctx.translate(-W / 2, -H * 0.44);
   // horizontal-slice warp: rows near the mouth/cheeks pull with expression
   const slices = 56, sh = H / slices;
+  const iw = img.naturalWidth, ih = img.naturalHeight;
   for (let i = 0; i < slices; i++) {
     const sy = i * sh, yn = sy / H;
-    const mouthPull = Math.exp(-Math.pow((yn - 0.62) / 0.07, 2)) * (p.grin * 5 - p.pout * 4);
-    const cheekPull = Math.exp(-Math.pow((yn - 0.5) / 0.09, 2)) * p.cheek * 3;
+    const mouthPull = Math.exp(-Math.pow((yn - LM.mouth.y) / 0.07, 2)) * (p.grin * 5 - p.pout * 4);
+    const cheekPull = Math.exp(-Math.pow((yn - 0.52) / 0.09, 2)) * p.cheek * 3;
     const jitter = p.shake ? Math.sin(now / 47 + i * 1.7) * 2.2 * p.shake : 0;
-    ctx.drawImage(img, 0, sy, W, sh + 1, mouthPull + cheekPull + jitter - 6, sy, W + 12, sh + 1);
+    // Source rect in image pixels, dest rect in canvas pixels: same
+    // normalized band on both sides, so features land where LM says.
+    ctx.drawImage(img, 0, yn * ih, iw, (sh / H) * ih + 1,
+                  mouthPull + cheekPull + jitter - 6, sy, W + 12, sh + 1);
   }
   const blink = now < state.blinkUntil ? Math.sin(Math.min(1, (state.blinkUntil - now) / 170) * Math.PI) : 0;
   if (now > state.blinkAt) { state.blinkUntil = now + 170; state.blinkAt = now + 2400 + Math.random() * 2800; }
-  drawFaceDetails(p, now);
+  drawFaceWarp(p);
+  drawBrow(LM.browL, p, -1); drawBrow(LM.browR, p, 1);
   drawEye(LM.eyeL, p, blink); drawEye(LM.eyeR, p, blink);
-  drawBrow(LM.eyeL, p, -1); drawBrow(LM.eyeR, p, 1);
   drawMouth(p, now);
+  if (DEBUG) {
+    ctx.strokeStyle = "#ff3860"; ctx.lineWidth = 2;
+    Object.values(LM).forEach(pt => {
+      ctx.beginPath();
+      ctx.moveTo(pt.x * W - 12, pt.y * H); ctx.lineTo(pt.x * W + 12, pt.y * H);
+      ctx.moveTo(pt.x * W, pt.y * H - 12); ctx.lineTo(pt.x * W, pt.y * H + 12);
+      ctx.stroke();
+    });
+  }
   ctx.restore();
   tick(now);
 }
@@ -347,6 +324,7 @@ async function startCamera() {
     });
     video.srcObject = state.stream;
     await video.play();
+    document.querySelector(".pipWrap").classList.add("live");
     await loadLandmarker();
   } catch (err) {
     showError(err);
@@ -373,6 +351,7 @@ function showError(err) {
 }
 function startShow() {
   overlay.classList.add("hidden");
+  $("pipHint").textContent = "表情秀模式";
   state.mode = "show"; state.phase = "intro";
   setExpression("serious", "表情秀模式：移動滑鼠或手指，我的眼睛會跟著你。");
   state.nextAttack = performance.now() + 3500;
@@ -387,3 +366,15 @@ window.addEventListener("pointermove", (e) => {
 });
 setExpression("serious", "……");
 requestAnimationFrame(render);
+/* Screenshot/debug hooks: ?show=1&expr=tongue opens the showcase on a
+   fixed expression; ?debug=1 draws landmark crosses. */
+const qs = new URLSearchParams(location.search);
+if (qs.has("show")) {
+  startShow();
+  const fixed = qs.get("expr");
+  if (fixed && EXPRESSIONS[fixed]) {
+    setExpression(fixed);
+    state.nextAttack = performance.now() + 1e9; state.blinkAt = performance.now() + 1e9;
+    PARAM_KEYS.forEach(k => { state.params[k] = state.target[k]; });
+  }
+}
