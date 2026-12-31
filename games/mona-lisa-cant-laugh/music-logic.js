@@ -1,5 +1,9 @@
-// Pure music scheduling logic for 《蒙娜麗莎不能笑》 v0.10.0, shared by
+// Pure music scheduling logic for 《蒙娜麗莎不能笑》 v0.13.0, shared by
 // the game page and Node unit tests.
+// v0.13.0: expression-accent squeaks now shout 沐禧's 「蛤？！」
+// (Yi-hen: 「直笛破音的頓點都用這個語音喊：『蛤』」). Cue notes
+// carry ha=true plus per-hit haRate/haVel variation; random
+// overblows mostly stay recorder squeaks with an occasional 蛤.
 //
 // Beethoven's Für Elise (public domain) for the full 60 seconds.
 // v0.10.0: recorder is the shipped voice again (Yi-hen on the
@@ -95,6 +99,17 @@
     return kinds[kinds.length - 1][0];
   }
 
+  /* v0.13.0 「蛤」 hit: slight playback-rate and volume variation
+     per shout so repeats never sound copy-pasted. haVel is the
+     sample gain (before the master compressor); capped so the
+     shout punches without hurting. */
+  function markHa(note, rng) {
+    note.ha = true;
+    note.haRate = 0.9 + rng() * 0.25;       // 0.90-1.15
+    note.haVel = 0.55 + rng() * 0.25;       // 0.55-0.80
+    return note;
+  }
+
   /* Plan one whole minute on an absolute time axis. Returns { notes }
      where a note is { t, midi, dur, vel, cents, kind, phase }.
      kind: clean|pitch|timing|overblow(recorder)|falsetto/laugh(tenor)|wrong|repeat|stutter.
@@ -147,6 +162,9 @@
             note.cents = 60 + rng() * 80;
             note.vel = Math.min(MAX_VEL, note.vel * (1.45 + rng() * 0.35));
             note.dur *= 0.8;
+            // Random squeaks stay recorder, but one in five also
+            // gets a startled 「蛤」 for surprise.
+            if (voice === "recorder" && rng() < 0.2) markHa(note, rng);
           } else if (kind === "wrong") {
             var offs = [-2, -1, 1, 2, -4, 3];
             note.midi = midi + offs[Math.floor(rng() * offs.length)];
@@ -233,6 +251,8 @@
       best.kind = voice === "tenor"
         ? (seg.name === "chaos" && rng() < 0.5 ? "laugh" : "falsetto")
         : "overblow";
+      // v0.13.0: every accent-point squeak shouts 「蛤」.
+      if (voice === "recorder") markHa(best, rng);
       best.cents = 60 + rng() * 80;
       best.vel = Math.min(MAX_VEL, best.vel * (1.35 + rng() * 0.3));
       best.dur *= 0.85;
@@ -288,6 +308,6 @@
     EXAGGERATED: EXAGGERATED,
     defaultExpressionCues: defaultExpressionCues,
     segmentAt: segmentAt, tempoAt: tempoAt, phaseAt: phaseAt,
-    schedule: schedule, sting: sting
+    markHa: markHa, schedule: schedule, sting: sting
   };
 });

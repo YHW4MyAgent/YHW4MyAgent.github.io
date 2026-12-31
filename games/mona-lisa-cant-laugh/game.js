@@ -592,7 +592,8 @@ function render(now) {
    (out of tune, timing wobbles, overblown squeaks)
    that multiply as the tempo runs away. Scheduling/mistake logic is
    pure and unit-tested in music-logic.js; this block only renders.
-   No audio files, no on/off switch: pressing start (or entering the
+   v0.13.0: accent squeaks shout 沐禧's embedded 「蛤？！」 sample.
+   No on/off switch: pressing start (or entering the
    showcase) is the user gesture that unlocks AudioContext, playback
    auto-starts with the game, and the first touch retries if the
    browser still blocks it. */
@@ -600,6 +601,34 @@ const Music = (() => {
   let ctx = null, master = null, nodes = [], playing = false;
   let pendingStart = false, fallbackArmed = false;
   let plan = null, planIdx = 0, baseT = 0;
+  /* v0.13.0: 沐禧「蛤？！」 sample (assets/ha-voice.js, base64).
+     Decoded once when the context is created; accent-point
+     squeaks shout it over a ducked recorder note. */
+  let haBuffer = null, haDecoding = false;
+  function decodeHa() {
+    if (!ctx || haBuffer || haDecoding || !window.HA_VOICE_DATA) return;
+    haDecoding = true;
+    try {
+      const b64 = window.HA_VOICE_DATA.split(",")[1];
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const p = ctx.decodeAudioData(bytes.buffer);
+      if (p && p.then) p.then(buf => { haBuffer = buf; haDecoding = false; },
+        () => { haDecoding = false; });
+    } catch (e) { haDecoding = false; }
+  }
+  function playHa(ev, T) {
+    if (!ctx || !haBuffer) return;
+    const src = ctx.createBufferSource();
+    src.buffer = haBuffer;
+    src.playbackRate.value = ev.haRate || 1;
+    const g = ctx.createGain();
+    g.gain.value = Math.min(0.85, ev.haVel || 0.65);
+    src.connect(g); g.connect(master);
+    src.start(T + ev.t);
+    nodes.push(src);
+  }
   function ensure() {
     if (!ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -610,6 +639,7 @@ const Music = (() => {
       comp.threshold.value = -18; comp.ratio.value = 8;
       comp.attack.value = 0.003; comp.release.value = 0.18;
       master.connect(comp); comp.connect(ctx.destination);
+      decodeHa();
     }
     if (ctx.state === "suspended") {
       const p = ctx.resume();
@@ -635,6 +665,11 @@ const Music = (() => {
   const MUSIC_VOICE = "recorder";
   function note(ev, T) {
     const V = MUSIC_VOICE === "tenor" ? TenorVoice : RecorderVoice;
+    if (ev.ha && MUSIC_VOICE === "recorder") {
+      // 蛤 is the punchline; the squeak ducks underneath it.
+      playHa(ev, T);
+      ev = Object.assign({}, ev, { vel: ev.vel * 0.35 });
+    }
     nodes.push(...V.renderNote(ctx, master, ev, T, Math.random));
   }
   function stop() {
