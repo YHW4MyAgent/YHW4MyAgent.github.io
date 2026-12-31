@@ -45,7 +45,7 @@ assert.strictEqual(S.timelineAt(39).expr, S.timelineAt(40.5).expr);
 assert.notStrictEqual(S.timelineAt(39).expr, S.timelineAt(40.7).expr);
 const advSeen = new Set();
 for (let t = 23; t < 55; t += 0.4) advSeen.add(S.timelineAt(t).expr);
-for (const e of ["squint", "asym", "eyeroll", "kiss", "sour"]) assert.ok(advSeen.has(e), "advanced has " + e);
+for (const e of ["squint", "asym", "eyeroll", "kiss", "sour", "mosaic"]) assert.ok(advSeen.has(e), "advanced has " + e);
 assert.ok(!advSeen.has("tongue") && !basicSeen.has("tongue"), "tongue removed");
 assert.strictEqual(S.timelineAt(55).expr, "steady");
 assert.strictEqual(S.timelineAt(59.9).expr, "steady");

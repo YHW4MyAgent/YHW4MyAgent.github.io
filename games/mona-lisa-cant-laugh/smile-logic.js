@@ -62,8 +62,8 @@
   // timeline is unit-testable.
   var GAME_SECONDS = 60;
   var BASIC = ["laugh", "angry", "sad", "fear", "angry", "laugh", "fear", "sad"];
-  var ADVANCED_SLOW = ["squint", "asym", "eyeroll", "kiss", "sour", "brow", "pout", "suppressed"];
-  var ADVANCED_FAST = ["zoom", "scrunch", "asym", "sour", "kiss", "eyeroll", "squint", "sour", "zoom", "kiss"];
+  var ADVANCED_SLOW = ["squint", "asym", "eyeroll", "kiss", "sour", "mosaic", "pout", "suppressed"];
+  var ADVANCED_FAST = ["zoom", "scrunch", "asym", "mosaic", "kiss", "eyeroll", "squint", "sour", "zoom", "mosaic"];
   function timelineAt(t) {
     var s = Math.max(0, Number(t) || 0);
     if (s < 3) return { expr: "serious", phase: "intro" };

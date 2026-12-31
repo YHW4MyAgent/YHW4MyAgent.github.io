@@ -1,5 +1,5 @@
 "use strict";
-/* 蒙娜麗莎不能笑 — 一分鐘挑戰 v0.3.0
+/* 蒙娜麗莎不能笑 — 一分鐘挑戰 v0.4.0
    相機畫面只在本裝置運算，不上傳、不錄影、不存照片。 */
 const $ = (id) => document.getElementById(id);
 const canvas = $("stage"), ctx = canvas.getContext("2d");
@@ -33,7 +33,7 @@ const EXPRESSIONS = {
   brow:       { label: "挑眉", p: { browOne: 1, squint: 0.25 } },
   squint:     { label: "瞇眼盯人", p: { squint: 0.85, browFurrow: 0.6 } },
   asym:       { label: "大小眼", p: { asym: 1, browOne: 0.7 } },
-  eyeroll:    { label: "翻白眼", p: { eyeRoll: 1, browRaise: 0.35 } },
+  eyeroll:    { label: "翻白眼", p: { eyeRoll: 1, browRaise: 0.45, tilt: 0.03, grin: 0.35 } },
   kiss:       { label: "啾咪", p: { kiss: 1, pout: 0.85, cheek: 0.6, browOne: 0.5 } },
   sour:       { label: "酸梅臉", p: { sour: 1, squint: 0.8, noseScrunch: 1, pout: 0.75, browFurrow: 0.8, cheek: 0.3 } },
   surprised:  { label: "張嘴驚訝", p: { mouthOpen: 0.75, browRaise: 0.9, eyeWide: 0.8 } },
@@ -47,9 +47,17 @@ const EXPRESSIONS = {
   laugh:      { label: "誇張大笑", p: { laugh: 1, grin: 1, cheek: 1, squint: 0.65 } },
   sad:        { label: "哀傷哭喪", p: { sad: 1, pout: 0.3 } },
   fear:       { label: "驚嚇", p: { fear: 1, browRaise: 1, eyeWide: 1, mouthOpen: 0.7 } },
-  steady:     { label: "穩臉收尾", p: { steady: 1, squint: 0.18 } }
+  steady:     { label: "穩臉收尾", p: { steady: 1, squint: 0.18 } },
+  /* Lose face (Yi-hen reference: smug background fish) -- half-lowered
+     lids, pupils glancing down-sideways, wide upturned smirk, slight
+     head tilt. Warped from the painting only, no cartoon lips. */
+  smug:       { label: "得意臉", p: { smug: 1, cheek: 0.55, tilt: -0.045 } },
+  /* "Mosaic" scrunched face (Yi-hen reference): eyes squeezed to slits,
+     brows crushed to centre, nose wrinkled, cheeks puffed, lips pushed
+     out and shifted to one side, chin tucked -- whole face bunched up. */
+  mosaic:     { label: "馬賽克臉", p: { mosaic: 1, browFurrow: 1, noseScrunch: 1, pout: 1, cheek: 0.8, squint: 0.6 } }
 };
-const PARAM_KEYS = ["browOne","browRaise","browFurrow","squint","eyeWide","mouthOpen","pout","cheek","suppress","zoom","noseScrunch","grin","tilt","anger","laugh","sad","fear","asym","eyeRoll","kiss","sour","steady"];
+const PARAM_KEYS = ["browOne","browRaise","browFurrow","squint","eyeWide","mouthOpen","pout","cheek","suppress","zoom","noseScrunch","grin","tilt","anger","laugh","sad","fear","asym","eyeRoll","kiss","sour","steady","smug","mosaic"];
 
 const state = {
   mode: "idle",            // idle | show | camera
@@ -88,7 +96,9 @@ function driveTimeline(elapsed, now) {
    lids, nose, cheeks, mouth corners, jaw...), so skin always follows
    the feature it belongs to and there are no patch edges at all.
    Nothing cartoon is drawn on top; the only non-painting pixels are the
-   soft shadow inside an open mouth, shaded like paint. */
+   No painted mouth-interior shadow: v0.3.0's translucent ellipse still
+   read as a round black blob on her mouth (Yi-hen screenshot), so
+   v0.4.0 removed it entirely -- the warp alone opens the mouth. */
 const GRID_X = [0,.06,.12,.18,.23,.27,.30,.33,.355,.38,.402,.425,.45,.475,.498,.52,.545,.57,.595,.613,.64,.665,.69,.72,.76,.81,.87,.93,1];
 const GRID_Y = [0,.05,.10,.15,.20,.24,.28,.31,.335,.355,.375,.393,.41,.43,.455,.485,.515,.545,.565,.585,.602,.618,.635,.655,.68,.71,.75,.80,.86,.92,1];
 const baseCanvas = document.createElement("canvas");
@@ -104,31 +114,31 @@ if (imgReady) buildBase(); else img.addEventListener("load", buildBase);
 function buildControls(p, blink, now) {
   const c = [];
   const add = (x, y, r, dx, dy) => { if (dx || dy) c.push([x, y, r, dx, dy]); };
-  const coverBase = blink * 0.94 + p.squint * 0.42 + p.laugh * 0.3;
+  const coverBase = blink * 0.94 + p.squint * 0.42 + p.laugh * 0.48 + p.smug * 0.52;
   for (const [eye, brow, side] of [[LM.eyeL, LM.browL, -1], [LM.eyeR, LM.browR, 1]]) {
     // Asymmetric eyes / wink: one lid squeezes shut, the other opens wide.
     const asymCover = side < 0 ? -0.38 * p.asym : 0.82 * p.asym + 0.95 * p.kiss;
-    const cover = Math.max(0, Math.min(1, coverBase + asymCover + p.eyeRoll * 0.08));
+    const cover = Math.max(0, Math.min(1, coverBase + asymCover - p.eyeRoll * 0.30 + p.mosaic * 0.55));
     const wide = p.eyeWide + (side < 0 ? p.asym * 0.9 : 0);
     // Gaze: whole eye area drifts a little, iris a little more. Eye-roll
     // drags the iris texture up so the white shows below it.
-    add(eye.x, eye.y, 40, state.gazeX * 5, state.gazeY * 2.5 - p.eyeRoll * 10);
-    add(eye.x, eye.y, 17, state.gazeX * 6, state.gazeY * 3 - p.eyeRoll * 21);
+    add(eye.x, eye.y, 40, state.gazeX * 5 - p.smug * 3 + p.eyeRoll * 4, state.gazeY * 2.5 - p.eyeRoll * 7 + p.smug * 4);
+    add(eye.x, eye.y, 17, state.gazeX * 6 - p.smug * 5 + p.eyeRoll * 7, state.gazeY * 3 - p.eyeRoll * 13 + p.smug * 8);
     // Blink / squint: upper lid skin travels down, lower lid rises --
     // the eye texture compresses shut instead of a patch sliding over it.
-    add(eye.x, eye.y - 0.020, 34, 0, cover * 34 - wide * 9);
+    add(eye.x, eye.y - 0.020, 34, 0, cover * 34 - wide * 9 - p.eyeRoll * 7);
     add(eye.x, eye.y + 0.006, 24, 0, cover * 13);
     add(eye.x, eye.y + 0.024, 30, 0, -cover * 9 + wide * 5);
     // Brows: raise, one-brow, furrow (inner ends down+in), sad (inner up).
     const raise = p.browRaise * 14 + (side < 0 ? p.browOne * 18 : -p.browOne * 3);
-    add(brow.x, brow.y, 46, -side * p.browFurrow * 5, -raise + p.browFurrow * 6 + p.anger * 5);
+    add(brow.x, brow.y, 46, -side * p.browFurrow * 5, -raise + p.browFurrow * 6 + p.anger * 5 + p.smug * 5);
     const innerX = eye.x - side * -0.052; // toward nose
     add(innerX, brow.y + 0.004, 30, -side * (p.browFurrow * 7 + p.anger * 4),
         p.browFurrow * 14 + p.anger * 11 - p.sad * 20 - p.fear * 6);
     add(brow.x + side * 0.055, brow.y, 30, 0, p.sad * 9 - p.browRaise * 8);
     // Cheeks rise for grin/laugh, pull in for anger/fear.
     const cheekX = side < 0 ? 0.365 : 0.640;
-    add(cheekX, 0.522, 78, side * p.cheek * 4 - side * (p.anger * 9 + p.fear * 5 + p.sour * 13),
+    add(cheekX, 0.522, 78, side * p.cheek * 4 + side * p.mosaic * 9 - side * (p.anger * 9 + p.fear * 5 + p.sour * 13),
         -13 * p.cheek - 6 * p.laugh + 5 * p.anger);
   }
   // Nose scrunch: bridge compresses, nostrils flare.
@@ -138,20 +148,20 @@ function buildControls(p, blink, now) {
   add(LM.nose.x, LM.nose.y, 34, 0, -6 * p.noseScrunch);
   // Forehead / chin pull toward centre when the whole face scrunches.
   add(0.5, 0.30, 110, 0, 7 * p.anger + 9 * p.sour);
-  add(0.5, 0.72, 90, 0, -7 * p.anger + 5 * p.sad - 10 * p.sour);
+  add(0.5, 0.72, 90, 0, -7 * p.anger + 5 * p.sad - 10 * p.sour - 9 * p.mosaic);
   // Mouth. open drives the jaw; corners carry grin/laugh/sad/anger/pout.
-  const open = Math.max(p.mouthOpen, p.laugh * 0.2);
+  const open = Math.max(p.mouthOpen, p.laugh * 0.38);
     for (const [corner, side] of [[LM.mouthL, -1], [LM.mouthR, 1]]) {
     add(corner.x, corner.y, 44,
-        side * (p.grin * 11 + p.laugh * 15) - side * (p.pout * 27 + p.fear * 9 + p.sad * 4 + p.sour * 8),
-        -(p.grin * 11 + p.laugh * 19) + p.sad * 23 + p.anger * 13 + p.pout * 4);
+        side * (p.grin * 11 + p.laugh * 15 + p.smug * 18 + p.fear * 7) - side * (p.pout * 27 + p.sad * 4 + p.sour * 8) + p.mosaic * 9,
+        -(p.grin * 11 + p.laugh * 19 + p.smug * 23) + p.sad * 23 + p.anger * 13 + p.pout * 4);
     // Skin beside the mouth follows the corners (no isolated lip blob).
     add(corner.x + side * 0.055, corner.y - 0.012, 52,
-        side * (p.grin * 6 + p.laugh * 8) - side * p.pout * 13,
-        -(p.grin * 6 + p.laugh * 10) + p.sad * 8);
+        side * (p.grin * 6 + p.laugh * 8 + p.smug * 9) - side * p.pout * 13,
+        -(p.grin * 6 + p.laugh * 10 + p.smug * 11) + p.sad * 8);
   }
-  add(LM.mouth.x, 0.600, 40, 0, -9 * p.pout - 4 * open + 5 * p.suppress + 4 * p.anger);
-  add(LM.mouth.x, 0.640, 42, 0, 12 * p.pout + 27 * open - 5 * p.suppress + 9 * p.sad);
+  add(LM.mouth.x, 0.600, 40, p.mosaic * 11, -9 * p.pout - 4 * open + 5 * p.suppress + 4 * p.anger);
+  add(LM.mouth.x, 0.640, 42, p.mosaic * 11, 12 * p.pout + 27 * open - 5 * p.suppress + 9 * p.sad + 5 * p.smug - 6 * p.mosaic);
   add(LM.mouth.x, 0.700, 70, 0, 36 * open - 4 * p.anger);
   add(0.420, 0.680, 56, 0, 19 * open);
   add(0.580, 0.680, 56, 0, 19 * open);
@@ -188,25 +198,6 @@ function tri(s0, s1, s2, d0, d1, d2) {
   ctx.drawImage(baseCanvas, 0, 0);
   ctx.restore();
 }
-function softShadow(x, y, rx, ry, rgb, alpha) {
-  const g = ctx.createRadialGradient(x, y, 1, x, y, rx);
-  g.addColorStop(0, `rgba(${rgb},${alpha})`);
-  g.addColorStop(0.55, `rgba(${rgb},${alpha * 0.55})`);
-  g.addColorStop(1, `rgba(${rgb},0)`);
-  ctx.save(); ctx.translate(x, y); ctx.scale(1, ry / rx); ctx.translate(-x, -y);
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rx, 0, Math.PI * 2); ctx.fill(); ctx.restore();
-}
-function drawMouthInterior(p, open) {
-  if (open < 0.08) return;
-  /* v0.2.0 drew a wide, near-opaque ellipse; zoomed in it read as a round
-     black ball stuck on her mouth (Yi-hen screenshot). Now the shadow is
-     narrow, lip-shaped, translucent and feathered so it stays inside the
-     opening the warp actually makes -- the warp does the talking. */
-  const x = LM.mouth.x * W, y = LM.mouth.y * H;
-  const rx = (13 + open * 13) * (1 - p.fear * 0.35), ry = 2.5 + open * 17;
-  softShadow(x, y + open * 10, rx, ry, "38,20,15", 0.62);
-  softShadow(x, y + open * 14, rx * 0.5, ry * 0.5, "74,34,28", 0.30);
-}
 function drawWarped(p, blink, now) {
   const { controls, open } = buildControls(p, blink, now);
   const nx = GRID_X.length, ny = GRID_Y.length;
@@ -233,7 +224,6 @@ function drawWarped(p, blink, now) {
       tri(src(i + 1, j), src(i + 1, j + 1), src(i, j + 1), dst[b], dst[d], dst[cc]);
     }
   }
-  drawMouthInterior(p, open);
 }
 let lastRender = performance.now(), perfFrames = 0, perfMs = 0;
 function render(now) {
@@ -288,6 +278,108 @@ function render(now) {
   tick(now);
 }
 
+
+/* ---------- classical medley, procedurally synthesised ----------
+   Public-domain melodies only (Pachelbel Canon, Beethoven Für Elise /
+   Fate, Vivaldi Spring, Rossini William Tell finale), played by Web
+   Audio oscillators -- no audio files. Tempo and intensity follow the
+   60s choreography: calm -> quickening -> gallop -> sudden quiet for
+   the steady-face finale. */
+const Music = (() => {
+  let ctx = null, master = null, nodes = [], playing = false, enabled = true;
+  const mf = m => 440 * Math.pow(2, (m - 69) / 12);
+  function ensure() {
+    if (!ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      ctx = new AC();
+      master = ctx.createGain(); master.gain.value = 0.42;
+      const comp = ctx.createDynamicsCompressor();
+      master.connect(comp); comp.connect(ctx.destination);
+    }
+    if (ctx.state === "suspended") ctx.resume();
+    return true;
+  }
+  function note(midi, t, dur, vol, type) {
+    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator();
+    const g = ctx.createGain(), f = ctx.createBiquadFilter();
+    o1.type = type || "triangle"; o2.type = "sine";
+    o1.frequency.value = mf(midi); o2.frequency.value = mf(midi) * 2;
+    f.type = "lowpass"; f.frequency.value = 2400;
+    const g2 = ctx.createGain(); g2.gain.value = 0.25;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o1.connect(f); o2.connect(g2); g2.connect(f); f.connect(g); g.connect(master);
+    o1.start(t); o2.start(t); o1.stop(t + dur + 0.05); o2.stop(t + dur + 0.05);
+    nodes.push(o1, o2);
+  }
+  function seq(notes, t0, step, vol, type) {
+    notes.forEach((n, i) => { if (n) note(n, t0 + i * step, step * 1.9, vol, type); });
+    return t0 + notes.length * step;
+  }
+  function stop() {
+    nodes.forEach(n => { try { n.stop(); } catch (e) {} });
+    nodes = []; playing = false;
+  }
+  /* Score laid out against game elapsed seconds. */
+  function start() {
+    if (!enabled || !ensure()) return;
+    stop(); playing = true;
+    const T = ctx.currentTime + 0.08;
+    // 0-3s Canon: calm arpeggiated chords (D A B F# | G D G A)
+    const canon = [[50,57,62,66],[45,52,57,61],[47,54,59,62],[42,49,54,58],
+                   [43,50,55,59],[50,57,62,66],[43,50,55,59],[45,52,57,61]];
+    canon.slice(0, 4).forEach((ch, i) => seq(ch, T + i * 0.75, 0.19, 0.16));
+    // 3-23s Für Elise motif, eighth notes quickening 0.27 -> 0.21
+    const elise = [76,75,76,75,76,71,74,72, 69,0,60,64,69, 71,0,64,68,71, 72,0,64,76,75,76,75,76,71,74,72];
+    let t = T + 3;
+    for (let r = 0; r < 3 && t < T + 22.5; r++) {
+      const step = 0.27 - r * 0.03;
+      t = seq(elise, t, step, 0.20);
+      seq([45,52,57], t - elise.length * step, step * 4, 0.10, "sine");
+    }
+    // 23-39s Spring riff + Fate knocks, eighth = 0.17
+    t = T + 23;
+    const spring = [76,71,76,80,83,80,76,0, 78,74,78,81,78,74,71,0];
+    const fate = [67,67,67,63, 0,0,0,0, 65,65,65,62, 0,0,0,0];
+    for (let r = 0; r < 3; r++) { t = seq(spring, t, 0.17, 0.19); t = seq(fate, t, 0.17, 0.24, "sawtooth"); }
+    // 39-55s William Tell gallop, eighth = 0.125, accented
+    t = T + 39;
+    const tell = [76,76,76,76,79,76,72,76, 74,74,74,74,78,74,71,74,
+                  72,72,72,72,76,72,69,72, 71,71,76,76,79,83,79,76];
+    while (t < T + 54.6) { t = seq(tell, t, 0.125, 0.20); seq([52,52,59,52], t - tell.length * 0.125, 0.5, 0.11, "sine"); }
+    // 55-60s steady face: one soft Canon chord, then silence (the joke)
+    [50,57,62,66,69].forEach((n, i) => note(n, T + 55 + i * 0.12, 2.6, 0.13));
+  }
+  function sting(kind) {
+    if (!enabled || !ensure()) return;
+    stop();
+    const T = ctx.currentTime + 0.05;
+    if (kind === "lose") { // comic descending slide + smug final pluck
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "sine";
+      o.frequency.setValueAtTime(880, T);
+      o.frequency.exponentialRampToValueAtTime(220, T + 0.9);
+      g.gain.setValueAtTime(0.16, T);
+      g.gain.exponentialRampToValueAtTime(0.001, T + 0.95);
+      o.connect(g); g.connect(master); o.start(T); o.stop(T + 1);
+      note(57, T + 1.05, 0.7, 0.18); note(64, T + 1.05, 0.7, 0.12);
+    } else { // win: small bright arpeggio, no fanfare cheese
+      seq([72,76,79,84,79,84], T, 0.16, 0.20);
+      note(48, T, 1.4, 0.12, "sine"); note(60, T, 1.4, 0.10, "sine");
+    }
+  }
+  return {
+    unlock: ensure, start, stop, sting,
+    get playing() { return playing; },
+    get enabled() { return enabled; },
+    setEnabled(v) { enabled = v; if (!v) stop(); },
+    suspend() { if (ctx && playing) ctx.suspend(); },
+    resume() { if (ctx && playing && enabled) ctx.resume(); }
+  };
+})();
+
 /* ---------- game flow ---------- */
 let lastTick = performance.now();
 function tick(now) {
@@ -308,16 +400,17 @@ function tick(now) {
       state.phase = "playing"; state.startedAt = now; state.elapsed = 0;
       state.health = 100; state.expr = "";
       statusEl.textContent = "一分鐘挑戰開始，撐住不要笑！";
+      Music.start();
     }
     return;
   }
   if (state.phase !== "playing" && state.phase !== "paused") return;
   const faceFresh = now - state.faceSeenAt < 900;
   if (!faceFresh && state.phase === "playing") {
-    state.phase = "paused"; setExpression("waiting");
+    state.phase = "paused"; setExpression("waiting"); Music.suspend();
     statusEl.textContent = "偵測不到臉，遊戲暫停——回來面對蒙娜麗莎。";
   } else if (faceFresh && state.phase === "paused") {
-    state.phase = "playing"; state.expr = "";
+    state.phase = "playing"; state.expr = ""; Music.resume();
     statusEl.textContent = "回來了。繼續撐住！";
   }
   if (state.phase !== "playing") return;
@@ -336,7 +429,8 @@ function tick(now) {
 }
 function gameOver() {
   state.phase = "over";
-  setExpression("caught");
+  setExpression("smug"); // settle on the smug face behind the result overlay
+  state.gazeTX = -0.35; state.gazeTY = 0.7; Music.sting("lose");
   overlayTitle.textContent = "你笑了！";
   overlayText.textContent = `你撐了 ${state.elapsed.toFixed(1)} 秒。蒙娜麗莎表示：下次再來。`;
   $("startBtn").textContent = "再挑戰一次";
@@ -344,7 +438,7 @@ function gameOver() {
 }
 function gameWin() {
   state.phase = "over";
-  setExpression("steady");
+  setExpression("steady"); Music.sting("win");
   overlayTitle.textContent = "撐滿一分鐘！";
   overlayText.textContent = "你贏了。五百年來第一次有人面對她的顏藝全身而退。";
   $("startBtn").textContent = "再挑戰一次";
@@ -441,7 +535,17 @@ function startShow() {
   setExpression("serious");
   statusEl.textContent = "表情秀模式：一分鐘編排循環，移動滑鼠或手指她的眼睛會跟著你。";
 }
-$("startBtn").addEventListener("click", startCamera);
+$("startBtn").addEventListener("click", () => { Music.unlock(); startCamera(); });
+$("muteBtn").addEventListener("click", () => {
+  if (state.mode === "show" && !Music.playing && Music.enabled) {
+    Music.unlock(); Music.start();
+    $("muteBtn").textContent = "音樂：開";
+  } else {
+    Music.setEnabled(!Music.enabled);
+    $("muteBtn").textContent = Music.enabled ? "音樂：開" : "音樂：關";
+    if (Music.enabled && state.phase === "playing") Music.start();
+  }
+});
 $("showBtn").addEventListener("click", startShow);
 window.addEventListener("pointermove", (e) => {
   if (state.mode === "camera") return;

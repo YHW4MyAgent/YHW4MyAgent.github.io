@@ -46,6 +46,10 @@
   .card button.ghost { background:transparent; color:var(--ink); }
   footer { margin-top:16px; color:#7d6f57; font-size:12px; text-align:center; line-height:1.7; }
   .version { position:fixed; right:10px; bottom:8px; color:#6d5f49; font-size:11px; letter-spacing:.08em; }
+  #muteBtn { position:absolute; left:10px; bottom:10px; z-index:2; font-family:inherit;
+             font-size:12px; letter-spacing:.1em; padding:6px 10px; border-radius:6px;
+             border:1px solid rgba(200,168,106,.6); background:rgba(23,19,16,.72);
+             color:var(--ink); cursor:pointer; }
 </style>
 </head>
 <body>
@@ -57,6 +61,7 @@
 <div class="frame">
   <canvas id="stage" width="800" height="929"></canvas>
   <div class="pipWrap"><div id="pipHint">相機未啟動</div><video id="pip" playsinline muted autoplay></video></div>
+  <button id="muteBtn" type="button">音樂：開</button>
 </div>
 
 <div class="hud">
@@ -83,7 +88,7 @@
 </div>
 
 <footer>原畫：Leonardo da Vinci《蒙娜麗莎》（公有領域，Wikimedia Commons）<br>一分鐘挑戰</footer>
-<div class="version">v0.3.0</div>
+<div class="version">v0.4.0</div>
 
 <script src="assets/mona-image.js"></script>
 <script src="smile-logic.js"></script>
