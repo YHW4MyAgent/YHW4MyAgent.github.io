@@ -1,8 +1,13 @@
-// Pure music scheduling logic for 《蒙娜麗莎不能笑》 v0.8.0, shared by
+// Pure music scheduling logic for 《蒙娜麗莎不能笑》 v0.9.0, shared by
 // the game page and Node unit tests.
 //
-// One school-kid recorder playing Beethoven's Für Elise (public
-// domain) for the full 60 seconds, no breath/air sounds. Yi-hen's
+// Beethoven's Für Elise (public domain) for the full 60 seconds.
+// v0.9.0 trial: a tenor singing "la la la" (Yi-hen: recorder did
+// not make him laugh; human cracks/laughing may). Recorder logic
+// kept behind opts.voice="recorder" so Yi-hen can compare/switch
+// back. Tenor mistakes: falsetto cracks, sliding pitch, laughing
+// bursts choking the melody in the chaos segment, stutter la-la.
+// Yi-hen's
 // v0.8.0 four-segment arrangement:
 //   0-15s  normal tempo, occasional squeaks, a little out of tune
 //   15-30s nervous rushing, mistakes multiply
@@ -94,13 +99,14 @@
 
   /* Plan one whole minute on an absolute time axis. Returns { notes }
      where a note is { t, midi, dur, vel, cents, kind, phase }.
-     kind: clean|pitch|timing|overblow|wrong|repeat|stutter.
+     kind: clean|pitch|timing|overblow(recorder)|falsetto/laugh(tenor)|wrong|repeat|stutter.
      Guarantees: first note at 0, last note ends >=60s, no silent
      gap over MAX_GAP, every 1s window has a note sounding. */
-  function schedule(rng, expressionCues) {
+  function schedule(rng, expressionCues, opts) {
     rng = rng || Math.random;
+    var voice = (opts && opts.voice) || "tenor";
     var notes = [];
-    var t = 0, prevMidi = null, lastPitchT = -Infinity;
+    var t = 0, prevMidi = null, lastPitchT = -Infinity, lastLaughT = -Infinity;
     while (t < GAME_SECONDS) {
       for (var i = 0; i < THEME.length && t < GAME_SECONDS; i++) {
         var midi = THEME[i][0], units = THEME[i][1];
@@ -150,6 +156,19 @@
           } else if (kind === "repeat") {
             if (prevMidi != null) note.midi = prevMidi;
             note.cents = (rng() * 2 - 1) * 50;
+          }
+        }
+        if (voice === "tenor") {
+          // Human version of the mistakes.
+          if (note.kind === "overblow") note.kind = "falsetto";
+          // Chaos: laughing until he chokes interrupts the melody.
+          // Guaranteed cadence so every run gets laugh bursts.
+          if (seg.name === "chaos" &&
+              (t - lastLaughT > 7 || rng() < 0.045)) {
+            note.kind = "laugh";
+            note.cents = (rng() * 2 - 1) * 60;
+            note.vel = Math.min(MAX_VEL, note.vel * 1.15);
+            lastLaughT = t;
           }
         }
         notes.push(note);
@@ -209,8 +228,13 @@
           best = note; bestDist = dist;
         }
       });
-      if (!best || best.kind === "overblow") return;
-      best.kind = "overblow";
+      if (!best || best.kind === "overblow" || best.kind === "falsetto" ||
+          best.kind === "laugh") return;
+      // Punchline sync: exaggerated face = voice crack, and in the
+      // chaos segment often a laugh burst, right on the switch.
+      best.kind = voice === "tenor"
+        ? (seg.name === "chaos" && rng() < 0.5 ? "laugh" : "falsetto")
+        : "overblow";
       best.cents = 60 + rng() * 80;
       best.vel = Math.min(MAX_VEL, best.vel * (1.35 + rng() * 0.3));
       best.dur *= 0.85;
@@ -241,8 +265,9 @@
   }
 
   /* Lose/win stings in the same recorder voice. */
-  function sting(kind, rng) {
+  function sting(kind, rng, opts) {
     rng = rng || Math.random;
+    var voice = (opts && opts.voice) || "tenor";
     var seq = kind === "lose"
       ? [[76,0,.2],[75,.22,.2],[71,.44,.3],[69,.78,.55]]
       : [[69,0,.15],[71,.16,.15],[72,.32,.15],[76,.48,.22],[81,.72,.7]];
@@ -250,8 +275,11 @@
       var note = { t: n[1], midi: n[0], dur: n[2], vel: 0.55, cents: 0, kind: "clean", phase: "sting" };
       if (kind === "lose") note.cents = -i * 22;
       else if (i === seq.length - 1 && rng() < 0.5) {
-        note.kind = "overblow"; note.cents = 70; note.vel = Math.min(MAX_VEL, 0.8);
+        note.kind = voice === "tenor" ? "falsetto" : "overblow";
+        note.cents = 70; note.vel = Math.min(MAX_VEL, 0.8);
       }
+      if (kind === "lose" && voice === "tenor" && i === seq.length - 1)
+        note.kind = "falsetto"; // final note cracks as he gives up
       return note;
     });
   }

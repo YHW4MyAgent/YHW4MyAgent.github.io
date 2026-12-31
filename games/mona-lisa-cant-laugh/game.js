@@ -1,5 +1,5 @@
 "use strict";
-/* 蒙娜麗莎不能笑 — 一分鐘挑戰 v0.8.0
+/* 蒙娜麗莎不能笑 — 一分鐘挑戰 v0.9.0
    相機畫面只在本裝置運算，不上傳、不錄影、不存照片。 */
 const $ = (id) => document.getElementById(id);
 const canvas = $("stage"), ctx = canvas.getContext("2d");
@@ -282,7 +282,7 @@ function render(now) {
 }
 
 
-/* ---------- Für Elise on a school kid's recorder (v0.8.0) ----------
+/* ---------- Für Elise sung "la la la" by a tenor (v0.9.0 trial) ----------
    Yi-hen: the synthesised piano sounded muffled (that was the stacked
    lowpass + generated reverb + octave doubling, not the camera or the
    network), so the whole minute is now one kid blowing a recorder --
@@ -329,11 +329,13 @@ const Music = (() => {
     window.addEventListener("pointerdown", retry, { once: true });
     window.addEventListener("touchend", retry, { once: true });
   }
-  /* Pitched notes are rendered by recorder-voice.js: flat sustain,
-     pitch scoop and a soft release, no breath/air noise and no
-     struck/decaying piano envelope. */
+  /* v0.9.0 trial voice: tenor formant synthesis (tenor-voice.js).
+     Recorder kept switchable: set MUSIC_VOICE to "recorder" to
+     compare / switch back without deleting either voice. */
+  const MUSIC_VOICE = "tenor";
   function note(ev, T) {
-    nodes.push(...RecorderVoice.renderNote(ctx, master, ev, T, Math.random));
+    const V = MUSIC_VOICE === "tenor" ? TenorVoice : RecorderVoice;
+    nodes.push(...V.renderNote(ctx, master, ev, T, Math.random));
   }
   function stop() {
     nodes.forEach(n => { try { n.stop(); } catch (e) {} });
@@ -355,7 +357,7 @@ const Music = (() => {
       const expr = SmileLogic.timelineAt(ct).expr;
       if (expr !== prevExpr) { cues.push({ t: Math.round(ct * 100) / 100, expr }); prevExpr = expr; }
     }
-    plan = MusicLogic.schedule(Math.random, cues).notes
+    plan = MusicLogic.schedule(Math.random, cues, { voice: MUSIC_VOICE }).notes
       .slice().sort((a, b) => a.t - b.t);
     planIdx = 0;
     baseT = ctx.currentTime + 0.08;
@@ -373,7 +375,7 @@ const Music = (() => {
     if (ctx.state !== "running") { armFallback(); return; }
     stop();
     const T = ctx.currentTime + 0.05;
-    MusicLogic.sting(kind, Math.random).forEach(ev => note(ev, T));
+    MusicLogic.sting(kind, Math.random, { voice: MUSIC_VOICE }).forEach(ev => note(ev, T));
   }
   return {
     unlock: ensure, start, stop, sting, scheduleAhead,
