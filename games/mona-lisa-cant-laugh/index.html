@@ -9,17 +9,57 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=IM+Fell+English:ital@0;1&family=Noto+Serif+TC:wght@500;700&family=Noto+Serif+SC:wght@500;700&family=Noto+Serif+JP:wght@500;700&family=Noto+Serif+KR:wght@500;700&display=swap" rel="stylesheet">
 <style>
-  :root { --bg:#171310; --panel:#221b14; --ink:#ece2d0; --muted:#b8a888; --gold:#c8a86a; --gold-dim:#8a7148; --danger:#d96a55; }
+  :root { --bg:#171310; --panel:#221b14; --ink:#ece2d0; --muted:#b8a888; --gold:#c8a86a; --gold-dim:#8a7148; --danger:#d96a55;
+          /* Full-bleed frame: full screen width on phones; on taller/wider
+             screens capped by viewport height so the whole painting and the
+             controls below stay in view without cropping the face. */
+          --frameW:min(100vw, max(320px, calc((100dvh - 248px) * 0.861))); }
   * { box-sizing:border-box; margin:0; }
   body { background:radial-gradient(ellipse at 50% 30%, #241b12 0%, var(--bg) 70%); color:var(--ink);
          font-family:"IM Fell English","Noto Serif TC","Noto Serif SC","Noto Serif JP","Noto Serif KR","Songti TC",serif;
-         min-height:100dvh; display:flex; flex-direction:column; align-items:center; padding:16px 12px 20px; }
-  .frame { position:relative; width:min(94vw,480px); border:10px solid #3a2c1c; outline:2px solid var(--gold);
-           box-shadow:0 18px 44px rgba(0,0,0,.55), inset 0 0 0 2px #241b12; background:#241b12; }
-  .frame.warn { outline-color:var(--danger); }
-  canvas#stage { display:block; width:100%; height:auto; }
-  .pipWrap { position:absolute; top:10px; right:10px; width:26%; aspect-ratio:4/3; display:none;
-             border:2px solid rgba(200,168,106,.85); overflow:hidden; background:#2a2118; }
+         min-height:100dvh; display:flex; flex-direction:column; align-items:center; padding:0 0 20px; overflow-x:hidden; }
+
+  /* Western carved museum frame: layered gilt moulding, bead-and-reel
+     edges, acanthus corner ornaments, dark liner. All static CSS/SVG
+     backgrounds (no per-frame cost). */
+  .frame { position:relative; width:var(--frameW); padding:clamp(22px,6vw,40px);
+           background:
+             radial-gradient(circle at 50% 50%, #efdcab 2.4px, #8a6a35 3.6px, rgba(0,0,0,.55) 4.6px, transparent 5.6px) left 6px top 5px / 17px 13px repeat-x,
+             radial-gradient(circle at 50% 50%, #efdcab 2.4px, #8a6a35 3.6px, rgba(0,0,0,.55) 4.6px, transparent 5.6px) left 6px bottom 5px / 17px 13px repeat-x,
+             radial-gradient(circle at 50% 50%, #efdcab 2.4px, #8a6a35 3.6px, rgba(0,0,0,.55) 4.6px, transparent 5.6px) left 5px top 6px / 13px 17px repeat-y,
+             radial-gradient(circle at 50% 50%, #efdcab 2.4px, #8a6a35 3.6px, rgba(0,0,0,.55) 4.6px, transparent 5.6px) right 5px top 6px / 13px 17px repeat-y,
+             linear-gradient(135deg, rgba(255,236,190,.38) 0%, rgba(255,236,190,0) 34%, rgba(0,0,0,0) 62%, rgba(0,0,0,.42) 100%),
+             repeating-linear-gradient(90deg, rgba(0,0,0,.16) 0 2px, rgba(255,232,180,.10) 2px 4px, rgba(0,0,0,0) 4px 9px),
+             linear-gradient(160deg, #a8843f 0%, #7d5f2a 26%, #96702f 48%, #6b4f22 72%, #8a6832 100%);
+           box-shadow:0 22px 54px rgba(0,0,0,.65),
+                      inset 0 2px 3px rgba(255,240,200,.55), inset 0 -3px 6px rgba(0,0,0,.6),
+                      inset 3px 0 6px rgba(255,240,200,.22), inset -3px 0 6px rgba(0,0,0,.5),
+                      inset 0 0 0 3px #4a3719, inset 0 0 0 5px rgba(233,210,154,.5),
+                      inset 0 0 34px rgba(0,0,0,.55); }
+  .frame::before { content:""; position:absolute; inset:clamp(13px,3.4vw,24px); pointer-events:none;
+           border:2px solid rgba(58,42,18,.85);
+           box-shadow:0 0 0 2px rgba(238,216,160,.55), inset 0 0 0 2px rgba(238,216,160,.4),
+                      inset 0 3px 8px rgba(0,0,0,.65), 0 2px 6px rgba(0,0,0,.45); }
+  .frame.warn { box-shadow:0 22px 54px rgba(0,0,0,.65), 0 0 0 3px var(--danger), 0 0 34px rgba(217,106,85,.55),
+                      inset 0 0 0 3px #4a3719, inset 0 0 34px rgba(0,0,0,.55); }
+  .corner { position:absolute; width:clamp(52px,13vw,86px); height:clamp(52px,13vw,86px); pointer-events:none; z-index:2;
+            background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='none' stroke-linecap='round'%3E%3Cpath d='M6 94 Q6 40 34 22 Q62 6 94 6' stroke='%233a2a12' stroke-width='7'/%3E%3Cpath d='M6 94 Q6 40 34 22 Q62 6 94 6' stroke='%23e9d29a' stroke-width='2.6'/%3E%3Cpath d='M16 94 Q16 52 40 36 Q64 22 94 16' stroke='%233a2a12' stroke-width='5'/%3E%3Cpath d='M16 94 Q16 52 40 36 Q64 22 94 16' stroke='%23c8a86a' stroke-width='1.8'/%3E%3Cpath d='M30 62 q-14-2-16-16 q14 0 18 12 q10-12 24-10 q-4 14-18 16 q10 6 8 18 q-12-4-16-20z' fill='%23a8843f' stroke='%233a2a12' stroke-width='2.4'/%3E%3Ccircle cx='30' cy='30' r='7' fill='%23e9d29a' stroke='%233a2a12' stroke-width='2.4'/%3E%3Ccircle cx='30' cy='30' r='2.6' fill='%237d5f2a'/%3E%3C/g%3E%3C/svg%3E") no-repeat center / contain;
+            filter:drop-shadow(0 2px 3px rgba(0,0,0,.6)); }
+  .corner.tl { top:2px; left:2px; }
+  .corner.tr { top:2px; right:2px; transform:scaleX(-1); }
+  .corner.bl { bottom:2px; left:2px; transform:scaleY(-1); }
+  .corner.br { bottom:2px; right:2px; transform:scale(-1,-1); }
+  .canvasWrap { position:relative; padding:clamp(6px,1.6vw,11px);
+           background:linear-gradient(160deg,#43331d,#2a2012 55%,#1d150b);
+           border:1px solid #120d07;
+           box-shadow:inset 0 0 0 2px rgba(217,188,127,.65), inset 0 4px 14px rgba(0,0,0,.8),
+                      0 2px 8px rgba(0,0,0,.5); }
+  canvas#stage { display:block; width:100%; height:auto; border:1px solid rgba(200,168,106,.7);
+           box-shadow:inset 0 0 60px rgba(0,0,0,.35); }
+  .pipWrap { position:absolute; top:calc(clamp(6px,1.6vw,11px) + 8px); right:calc(clamp(6px,1.6vw,11px) + 8px);
+             width:26%; aspect-ratio:4/3; display:none; z-index:3;
+             border:2px solid rgba(200,168,106,.9); outline:1px solid rgba(0,0,0,.6);
+             box-shadow:0 6px 18px rgba(0,0,0,.55); overflow:hidden; background:#2a2118; }
   .pipWrap.live { display:block; }
   #pip { width:100%; height:100%; object-fit:cover; transform:scaleX(-1); display:block; }
 
@@ -42,7 +82,7 @@
   .btn.ghost { background:transparent; color:var(--ink); }
 
   /* In-game: only the countdown bar + time below the frame */
-  .hud { width:min(94vw,480px); margin-top:20px; display:none; }
+  .hud { width:min(92vw, calc(var(--frameW) * .94), 620px); margin-top:20px; display:none; }
   .hud.on { display:block; }
   .timeBar { height:14px; border:1px solid var(--gold-dim); outline:1px solid rgba(200,168,106,.35); outline-offset:2px;
              background:#2a2118; position:relative; overflow:hidden; }
@@ -54,7 +94,7 @@
   #status:empty { min-height:0; margin-top:0; }
 
   /* Result below the time bar */
-  .result { width:min(94vw,480px); margin-top:18px; text-align:center; display:none; }
+  .result { width:min(92vw, calc(var(--frameW) * .94), 620px); margin-top:18px; text-align:center; display:none; }
   .result.on { display:block; }
   #resultMain { font-size:23px; letter-spacing:.1em; font-family:"Cinzel","Noto Serif TC","Noto Serif SC","Noto Serif JP","Noto Serif KR",serif; }
   #resultText { color:var(--muted); margin-top:10px; font-size:16px; line-height:1.8; font-style:italic; }
@@ -74,7 +114,7 @@
   .card .btn { margin-top:18px; padding:12px 34px; font-size:17px; }
   #exitHint { color:var(--danger); font-size:13px; margin-top:12px; min-height:18px; text-align:center; }
 
-  footer { margin-top:auto; padding-top:26px; color:#7d6f57; font-size:12px; text-align:center; line-height:1.8; }
+  footer { margin-top:auto; padding:26px 16px 0; color:#7d6f57; font-size:12px; text-align:center; line-height:1.8; }
   footer .studio { font-family:"Cinzel",serif; letter-spacing:.34em; color:var(--gold-dim); font-size:13px; }
   .version { position:fixed; right:10px; bottom:8px; color:#6d5f49; font-size:11px; letter-spacing:.08em; }
   .hidden { display:none !important; }
@@ -83,8 +123,12 @@
 <body>
 
 <div class="frame" id="frame">
-  <canvas id="stage" width="800" height="929"></canvas>
-  <div class="pipWrap" id="pipWrap"><video id="pip" playsinline muted autoplay></video></div>
+  <span class="corner tl"></span><span class="corner tr"></span>
+  <span class="corner bl"></span><span class="corner br"></span>
+  <div class="canvasWrap">
+    <canvas id="stage" width="800" height="929"></canvas>
+    <div class="pipWrap" id="pipWrap"><video id="pip" playsinline muted autoplay></video></div>
+  </div>
 </div>
 
 <div class="titleWrap" id="titleWrap">
@@ -122,9 +166,9 @@
 
 <footer>
   <div id="credit"></div>
-  <div class="studio">© Y Studio</div>
+  <div class="studio">© 2026 Y Studio</div>
 </footer>
-<div class="version">v0.11.0</div>
+<div class="version">v0.12.0</div>
 
 <script src="assets/mona-image.js?v=0.11.0"></script>
 <script src="i18n.js?v=0.11.0"></script>
