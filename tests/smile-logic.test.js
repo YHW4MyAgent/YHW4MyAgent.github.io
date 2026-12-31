@@ -68,13 +68,15 @@ function mulberry32(a) {
 assert.deepStrictEqual(M.TEMPO.map(r => r[0]), [3, 23, 39, 57]);
 for (let i = 1; i < M.TEMPO.length; i++)
   assert.ok(M.TEMPO[i][1] < M.TEMPO[i - 1][1], "tempo accelerates");
-assert.strictEqual(M.tempoAt(0)[1], 0.34);
-assert.strictEqual(M.tempoAt(56.9)[1], 0.155);
+assert.strictEqual(M.tempoAt(0)[1], 0.42);
+assert.strictEqual(M.tempoAt(56.9)[1], 0.22);
+assert.ok(M.TEMPO.every(r => r[1] >= 0.22),
+  "no eighth note faster than a school kid can blow");
 assert.strictEqual(M.phaseAt(57), "finale");
 
-const design = { intro: 0.04, basic: 0.08, advanced: 0.14, fast: 0.22 };
+const design = { intro: 0.03, basic: 0.06, advanced: 0.10, fast: 0.145 };
 const counts = {}, mistakes = {}, kinds = { pitch: 0, timing: 0, overblow: 0 };
-let breathTotal = 0, maxVel = 0;
+let breathTotal = 0, maxVel = 0, cueOverblows = 0, maxCueAlign = 0;
 for (let run = 0; run < 300; run++) {
   const plan = M.schedule(mulberry32(1000 + run));
   assert.ok(plan.notes.length > 150, "full minute of notes");
@@ -92,8 +94,17 @@ for (let run = 0; run < 300; run++) {
       kinds[n.kind]++;
       if (n.kind === "pitch")
         assert.ok(Math.abs(n.cents) >= 30 && Math.abs(n.cents) <= 80, "pitch off by 30-80 cents");
-      if (n.kind === "overblow")
+      if (n.kind === "overblow") {
         assert.ok(n.cents >= 60 && n.cents <= 140, "overblow jumps sharp");
+        if (n.cueExpr) {
+          cueOverblows++;
+          assert.ok(M.EXAGGERATED.includes(n.cueExpr), "cue squeak on exaggerated face");
+          const align = Math.abs(n.t - n.cueT);
+          maxCueAlign = Math.max(maxCueAlign, align);
+          assert.ok(align <= M.tempoAt(n.cueT)[1],
+            "cue squeak within one eighth note of expression switch");
+        }
+      }
     } else assert.strictEqual(n.cents, 0, "clean notes in tune");
   }
   // Finale: held suspense note ends the minute, then silence.
@@ -111,9 +122,18 @@ const totalMistakes = kinds.pitch + kinds.timing + kinds.overblow;
 assert.ok(kinds.pitch > kinds.timing && kinds.timing > kinds.overblow,
   "pitch most common, overblow rarest");
 assert.ok(breathTotal / 300 >= 8, "audible breaths every run");
+assert.ok(cueOverblows / 300 >= 3 && cueOverblows / 300 <= 5.5,
+  "restrained cue squeaks per minute: " + (cueOverblows / 300).toFixed(2));
+assert.ok(cueOverblows / kinds.overblow > 0.75,
+  "most overblows land on expression cues, share " +
+  (cueOverblows / kinds.overblow).toFixed(3));
 console.log("music-logic tests passed (mistake rates:",
   Object.keys(design).map(p => p + "=" + ((mistakes[p] || 0) / counts[p]).toFixed(3)).join(" "),
-  "| kinds:", JSON.stringify(kinds), "| breaths/run:", (breathTotal / 300).toFixed(1),
+  "| kinds:", JSON.stringify(kinds),
+  "| cue squeaks/run:", (cueOverblows / 300).toFixed(2),
+  "| cue share:", (cueOverblows / kinds.overblow).toFixed(3),
+  "| max cue align:", maxCueAlign.toFixed(3) + "s",
+  "| breaths/run:", (breathTotal / 300).toFixed(1),
   "| maxVel:", maxVel.toFixed(2) + ")");
 // Stings stay in the recorder voice and inside caps.
 for (const kind of ["lose", "win"]) {

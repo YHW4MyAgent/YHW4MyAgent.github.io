@@ -350,7 +350,13 @@ const Music = (() => {
     if (ctx.state !== "running") { pendingStart = true; armFallback(); return; }
     stop(); playing = true;
     const T = ctx.currentTime + 0.08;
-    const plan = MusicLogic.schedule(Math.random);
+    const cues = [];
+    let prevExpr = "";
+    for (let ct = 0; ct < 57; ct += 0.05) {
+      const expr = SmileLogic.timelineAt(ct).expr;
+      if (expr !== prevExpr) { cues.push({ t: Math.round(ct * 100) / 100, expr }); prevExpr = expr; }
+    }
+    const plan = MusicLogic.schedule(Math.random, cues);
     plan.notes.forEach(ev => note(ev, T));
     plan.breaths.forEach(b => breath(T + b.t, b.dur, b.vel * 0.05));
   }
