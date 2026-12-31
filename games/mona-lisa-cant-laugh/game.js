@@ -1,5 +1,5 @@
 "use strict";
-/* 蒙娜麗莎不能笑 — 一分鐘挑戰 v0.10.0
+/* 蒙娜麗莎不能笑 — 一分鐘挑戰 v0.10.1
    相機畫面只在本裝置運算，不上傳、不錄影、不存照片。 */
 const $ = (id) => document.getElementById(id);
 const canvas = $("stage"), ctx = canvas.getContext("2d");
@@ -265,6 +265,7 @@ function drawWarped(p, blink, now) {
       tri(src(i + 1, j), src(i + 1, j + 1), src(i, j + 1), dst[b], dst[d], dst[cc]);
     }
   }
+  return { controls, mag };
 }
 
 /* ---------- realistic accessories & makeup (v0.10.0 close-ups) ----------
@@ -274,13 +275,23 @@ function drawWarped(p, blink, now) {
    for material feel, positioned on the painting landmarks inside the
    same zoom/tilt transform, so accessories ride the warp, head tilt
    and super close-up scaling. Rotated by the timeline, close-ups only. */
-function drawAccessory(p) {
+function drawAccessory(p, warp) {
   const a = p.accessory;
   if (!state.accessory || a < 0.02) return;
-  const gx = state.gazeX * 5, gy = state.gazeY * 3;
-  const eyeL = { x: LM.eyeL.x * W + gx, y: LM.eyeL.y * H + gy };
-  const eyeR = { x: LM.eyeR.x * W + gx, y: LM.eyeR.y * H + gy };
-  const nose = { x: 0.502 * W + gx * 0.6, y: 0.548 * H };
+  /* v0.10.1: anchors go through the SAME displacement field as the
+     painting mesh. Fixed landmark coords drifted off the features
+     whenever a filter warp (squeeze/stretch/mouth) pushed the face
+     around -- makeup, sleep mask and red nose visibly missed. */
+  const anchor = (x, y) => {
+    const d = warp ? displace(x, y, warp.controls, warp.mag) : [x * W, y * H];
+    return { x: d[0], y: d[1] };
+  };
+  const eyeL = anchor(LM.eyeL.x, LM.eyeL.y);
+  const eyeR = anchor(LM.eyeR.x, LM.eyeR.y);
+  const nose = anchor(0.500, 0.540);           // nose tip, not nostril base
+  const mouth = anchor(LM.mouth.x, LM.mouth.y);
+  const cheekL = anchor(0.372, 0.518), cheekR = anchor(0.638, 0.512);
+  const forehead = anchor(0.505, 0.348);
   ctx.save();
   ctx.globalAlpha = Math.min(1, a * 1.15);
   const pop = 0.94 + 0.06 * a;
@@ -360,16 +371,16 @@ function drawAccessory(p) {
     temples(eyeL.y, "#7d1f2d");
     for (const eye of [eyeL, eyeR]) {
       shadow(16, 8);
-      heartPath(eye.x, eye.y + 4, 82);
+      heartPath(eye.x, eye.y + 2, 70);
       const g = ctx.createLinearGradient(eye.x - 70, eye.y - 70, eye.x + 70, eye.y + 80);
       g.addColorStop(0, "rgba(190,40,70,0.82)");
       g.addColorStop(0.55, "rgba(120,15,45,0.88)");
       g.addColorStop(1, "rgba(70,8,30,0.92)");
       ctx.fillStyle = g; ctx.fill();
       noShadow();
-      heartPath(eye.x, eye.y + 4, 82);
+      heartPath(eye.x, eye.y + 2, 70);
       ctx.strokeStyle = "#4d0d1d"; ctx.lineWidth = 10; ctx.stroke();
-      ctx.save(); heartPath(eye.x, eye.y + 4, 74); ctx.clip();
+      ctx.save(); heartPath(eye.x, eye.y + 2, 63); ctx.clip();
       const shine = ctx.createLinearGradient(eye.x - 80, eye.y - 80, eye.x + 60, eye.y + 70);
       shine.addColorStop(0, "rgba(255,255,255,0.42)");
       shine.addColorStop(0.4, "rgba(255,255,255,0.03)");
@@ -380,20 +391,20 @@ function drawAccessory(p) {
     bridge(eyeL.y - 26, "#7d1f2d", 12);
   } else if (state.accessory === "sleepmask") {
     // Pushed up on the forehead, eyes free -- the funny way to wear it.
-    const cx = W * 0.505, cy = H * 0.334;
+    const cx = forehead.x, cy = forehead.y;
     ctx.strokeStyle = "#4a3550"; ctx.lineWidth = 17; ctx.lineCap = "round";
     ctx.beginPath(); ctx.moveTo(cx - 168, cy); ctx.quadraticCurveTo(W * 0.22, cy - 16, W * 0.205, cy + 42); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(cx + 168, cy); ctx.quadraticCurveTo(W * 0.79, cy - 16, W * 0.81, cy + 42); ctx.stroke();
     shadow(20, 10);
     ctx.beginPath();
-    ctx.moveTo(cx - 178, cy - 34);
-    ctx.quadraticCurveTo(cx - 90, cy - 66, cx, cy - 40);
-    ctx.quadraticCurveTo(cx + 90, cy - 66, cx + 178, cy - 34);
-    ctx.quadraticCurveTo(cx + 186, cy + 38, cx + 96, cy + 52);
-    ctx.quadraticCurveTo(cx, cy + 30, cx - 96, cy + 52);
-    ctx.quadraticCurveTo(cx - 186, cy + 38, cx - 178, cy - 34);
+    ctx.moveTo(cx - 172, cy - 26);
+    ctx.quadraticCurveTo(cx - 88, cy - 52, cx, cy - 32);
+    ctx.quadraticCurveTo(cx + 88, cy - 52, cx + 172, cy - 26);
+    ctx.quadraticCurveTo(cx + 180, cy + 26, cx + 94, cy + 36);
+    ctx.quadraticCurveTo(cx, cy + 18, cx - 94, cy + 36);
+    ctx.quadraticCurveTo(cx - 180, cy + 26, cx - 172, cy - 26);
     ctx.closePath();
-    const g = ctx.createLinearGradient(cx, cy - 66, cx, cy + 56);
+    const g = ctx.createLinearGradient(cx, cy - 52, cx, cy + 38);
     g.addColorStop(0, "#8a5f86"); g.addColorStop(0.5, "#6d4669"); g.addColorStop(1, "#4e2f4c");
     ctx.fillStyle = g; ctx.fill();
     noShadow();
@@ -402,60 +413,60 @@ function drawAccessory(p) {
     // closed-eye embroidery + sheen
     ctx.strokeStyle = "rgba(255,240,245,0.9)"; ctx.lineWidth = 6; ctx.lineCap = "round";
     for (const dx of [-82, 82]) {
-      ctx.beginPath(); ctx.arc(cx + dx, cy - 6, 34, Math.PI * 0.15, Math.PI * 0.85); ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx + dx, cy - 10, 30, Math.PI * 0.15, Math.PI * 0.85); ctx.stroke();
       for (let i = -1; i <= 1; i++) {
         ctx.beginPath();
-        ctx.moveTo(cx + dx + i * 24, cy + 24);
-        ctx.lineTo(cx + dx + i * 28, cy + 38);
+        ctx.moveTo(cx + dx + i * 22, cy + 14);
+        ctx.lineTo(cx + dx + i * 25, cy + 26);
         ctx.stroke();
       }
     }
-    const sheen = ctx.createLinearGradient(cx - 180, cy - 60, cx + 120, cy + 50);
+    const sheen = ctx.createLinearGradient(cx - 180, cy - 50, cx + 120, cy + 36);
     sheen.addColorStop(0, "rgba(255,255,255,0.20)"); sheen.addColorStop(0.5, "rgba(255,255,255,0)");
     ctx.fillStyle = sheen; ctx.fill();
   } else if (state.accessory === "makeup") {
     // Heavy blush + exaggerated eyeshadow, soft-edged like real makeup.
-    for (const [x, y] of [[W * 0.355, H * 0.535], [W * 0.655, H * 0.53]]) {
-      const g = ctx.createRadialGradient(x, y, 6, x, y, 86);
+    for (const { x, y } of [cheekL, cheekR]) {
+      const g = ctx.createRadialGradient(x, y, 5, x, y, 64);
       g.addColorStop(0, "rgba(225,80,95,0.62)");
       g.addColorStop(0.55, "rgba(220,90,100,0.34)");
       g.addColorStop(1, "rgba(220,90,100,0)");
       ctx.fillStyle = g;
-      ctx.beginPath(); ctx.ellipse(x, y, 88, 62, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(x, y, 66, 46, 0, 0, Math.PI * 2); ctx.fill();
     }
     for (const eye of [eyeL, eyeR]) {
-      const g = ctx.createRadialGradient(eye.x, eye.y - 34, 8, eye.x, eye.y - 30, 88);
+      const g = ctx.createRadialGradient(eye.x, eye.y - 10, 6, eye.x, eye.y - 8, 56);
       g.addColorStop(0, "rgba(90,60,160,0.66)");
       g.addColorStop(0.6, "rgba(120,80,170,0.34)");
       g.addColorStop(1, "rgba(120,80,170,0)");
       ctx.fillStyle = g;
-      ctx.beginPath(); ctx.ellipse(eye.x, eye.y - 32, 84, 52, 0, Math.PI, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(eye.x, eye.y - 4, 60, 34, 0, Math.PI, Math.PI * 2); ctx.fill();
       // winged liner
-      ctx.strokeStyle = "rgba(25,18,30,0.9)"; ctx.lineWidth = 8; ctx.lineCap = "round";
+      ctx.strokeStyle = "rgba(25,18,30,0.85)"; ctx.lineWidth = 5; ctx.lineCap = "round";
       const dir = eye === eyeL ? -1 : 1;
       ctx.beginPath();
-      ctx.moveTo(eye.x - dir * 52, eye.y - 8);
-      ctx.quadraticCurveTo(eye.x, eye.y - 30, eye.x + dir * 58, eye.y - 16);
-      ctx.lineTo(eye.x + dir * 86, eye.y - 34);
+      ctx.moveTo(eye.x - dir * 44, eye.y + 2);
+      ctx.quadraticCurveTo(eye.x, eye.y - 12, eye.x + dir * 48, eye.y - 4);
+      ctx.lineTo(eye.x + dir * 70, eye.y - 18);
       ctx.stroke();
     }
     // glossy lipstick over her own lips
-    const mx = LM.mouth.x * W, my = LM.mouth.y * H;
-    const lg = ctx.createRadialGradient(mx - 12, my - 8, 4, mx, my, 62);
+    const mx = mouth.x, my = mouth.y;
+    const lg = ctx.createRadialGradient(mx - 10, my - 6, 3, mx, my, 48);
     lg.addColorStop(0, "rgba(235,110,130,0.75)");
     lg.addColorStop(0.6, "rgba(190,45,75,0.62)");
     lg.addColorStop(1, "rgba(170,35,65,0)");
     ctx.fillStyle = lg;
-    ctx.beginPath(); ctx.ellipse(mx, my, 62, 27, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(mx, my, 50, 20, 0, 0, Math.PI * 2); ctx.fill();
   } else if (state.accessory === "rednose") {
     shadow(18, 9);
-    const g = ctx.createRadialGradient(nose.x - 15, nose.y - 17, 5, nose.x, nose.y, 46);
+    const g = ctx.createRadialGradient(nose.x - 12, nose.y - 13, 4, nose.x, nose.y, 36);
     g.addColorStop(0, "#ff8a7a"); g.addColorStop(0.35, "#e83a30");
     g.addColorStop(0.8, "#b81d1d"); g.addColorStop(1, "#7d1010");
     ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(nose.x, nose.y, 44, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(nose.x, nose.y, 34, 0, Math.PI * 2); ctx.fill();
     noShadow();
-    ctx.beginPath(); ctx.ellipse(nose.x - 16, nose.y - 19, 13, 8, -0.6, 0, Math.PI * 2);
+    ctx.beginPath(); ctx.ellipse(nose.x - 12, nose.y - 14, 10, 6, -0.6, 0, Math.PI * 2);
     ctx.fillStyle = "rgba(255,255,255,0.75)"; ctx.fill();
   }
   ctx.restore();
@@ -487,9 +498,10 @@ function render(now) {
      midpoint so her face fills the frame. It supersedes (rather than
      stacks with) the ordinary zoom expression. Smooth scaling keeps
      the limited-resolution painting readable. */
-  const zoom = 1 + Math.max(p.zoom, p.closeup * 1.3) + state.proximity * 0.16;
+  const maskFraming = state.accessory === "sleepmask" ? p.accessory : 0;
+  const zoom = 1 + Math.max(p.zoom, p.closeup * (1.3 - maskFraming * 0.45)) + state.proximity * 0.16;
   const focalX = W * (0.5 + p.closeup * 0.005);
-  const focalY = H * (0.44 + p.closeup * 0.065);
+  const focalY = H * (0.44 + p.closeup * (0.065 - maskFraming * 0.115));
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
   ctx.save();
@@ -509,8 +521,8 @@ function render(now) {
     state.blinkAt = now + 2400 + Math.random() * 2800;
   }
   if (qs.has("blink")) blink = Math.min(1, Math.max(0, parseFloat(qs.get("blink")) || 0));
-  drawWarped(p, blink, now);
-  drawAccessory(p);
+  const warp = drawWarped(p, blink, now);
+  drawAccessory(p, warp);
   if (DEBUG) {
     ctx.strokeStyle = "#ff3860"; ctx.lineWidth = 2;
     Object.values(LM).forEach(pt => {
