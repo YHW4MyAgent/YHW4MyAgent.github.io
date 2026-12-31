@@ -278,6 +278,108 @@ function render(now) {
   tick(now);
 }
 
+
+/* ---------- classical medley, procedurally synthesised ----------
+   Public-domain melodies only (Pachelbel Canon, Beethoven Für Elise /
+   Fate, Vivaldi Spring, Rossini William Tell finale), played by Web
+   Audio oscillators -- no audio files. Tempo and intensity follow the
+   60s choreography: calm -> quickening -> gallop -> sudden quiet for
+   the steady-face finale. */
+const Music = (() => {
+  let ctx = null, master = null, nodes = [], playing = false, enabled = true;
+  const mf = m => 440 * Math.pow(2, (m - 69) / 12);
+  function ensure() {
+    if (!ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      ctx = new AC();
+      master = ctx.createGain(); master.gain.value = 0.42;
+      const comp = ctx.createDynamicsCompressor();
+      master.connect(comp); comp.connect(ctx.destination);
+    }
+    if (ctx.state === "suspended") ctx.resume();
+    return true;
+  }
+  function note(midi, t, dur, vol, type) {
+    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator();
+    const g = ctx.createGain(), f = ctx.createBiquadFilter();
+    o1.type = type || "triangle"; o2.type = "sine";
+    o1.frequency.value = mf(midi); o2.frequency.value = mf(midi) * 2;
+    f.type = "lowpass"; f.frequency.value = 2400;
+    const g2 = ctx.createGain(); g2.gain.value = 0.25;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o1.connect(f); o2.connect(g2); g2.connect(f); f.connect(g); g.connect(master);
+    o1.start(t); o2.start(t); o1.stop(t + dur + 0.05); o2.stop(t + dur + 0.05);
+    nodes.push(o1, o2);
+  }
+  function seq(notes, t0, step, vol, type) {
+    notes.forEach((n, i) => { if (n) note(n, t0 + i * step, step * 1.9, vol, type); });
+    return t0 + notes.length * step;
+  }
+  function stop() {
+    nodes.forEach(n => { try { n.stop(); } catch (e) {} });
+    nodes = []; playing = false;
+  }
+  /* Score laid out against game elapsed seconds. */
+  function start() {
+    if (!enabled || !ensure()) return;
+    stop(); playing = true;
+    const T = ctx.currentTime + 0.08;
+    // 0-3s Canon: calm arpeggiated chords (D A B F# | G D G A)
+    const canon = [[50,57,62,66],[45,52,57,61],[47,54,59,62],[42,49,54,58],
+                   [43,50,55,59],[50,57,62,66],[43,50,55,59],[45,52,57,61]];
+    canon.slice(0, 4).forEach((ch, i) => seq(ch, T + i * 0.75, 0.19, 0.16));
+    // 3-23s Für Elise motif, eighth notes quickening 0.27 -> 0.21
+    const elise = [76,75,76,75,76,71,74,72, 69,0,60,64,69, 71,0,64,68,71, 72,0,64,76,75,76,75,76,71,74,72];
+    let t = T + 3;
+    for (let r = 0; r < 3 && t < T + 22.5; r++) {
+      const step = 0.27 - r * 0.03;
+      t = seq(elise, t, step, 0.20);
+      seq([45,52,57], t - elise.length * step, step * 4, 0.10, "sine");
+    }
+    // 23-39s Spring riff + Fate knocks, eighth = 0.17
+    t = T + 23;
+    const spring = [76,71,76,80,83,80,76,0, 78,74,78,81,78,74,71,0];
+    const fate = [67,67,67,63, 0,0,0,0, 65,65,65,62, 0,0,0,0];
+    for (let r = 0; r < 3; r++) { t = seq(spring, t, 0.17, 0.19); t = seq(fate, t, 0.17, 0.24, "sawtooth"); }
+    // 39-55s William Tell gallop, eighth = 0.125, accented
+    t = T + 39;
+    const tell = [76,76,76,76,79,76,72,76, 74,74,74,74,78,74,71,74,
+                  72,72,72,72,76,72,69,72, 71,71,76,76,79,83,79,76];
+    while (t < T + 54.6) { t = seq(tell, t, 0.125, 0.20); seq([52,52,59,52], t - tell.length * 0.125, 0.5, 0.11, "sine"); }
+    // 55-60s steady face: one soft Canon chord, then silence (the joke)
+    [50,57,62,66,69].forEach((n, i) => note(n, T + 55 + i * 0.12, 2.6, 0.13));
+  }
+  function sting(kind) {
+    if (!enabled || !ensure()) return;
+    stop();
+    const T = ctx.currentTime + 0.05;
+    if (kind === "lose") { // comic descending slide + smug final pluck
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "sine";
+      o.frequency.setValueAtTime(880, T);
+      o.frequency.exponentialRampToValueAtTime(220, T + 0.9);
+      g.gain.setValueAtTime(0.16, T);
+      g.gain.exponentialRampToValueAtTime(0.001, T + 0.95);
+      o.connect(g); g.connect(master); o.start(T); o.stop(T + 1);
+      note(57, T + 1.05, 0.7, 0.18); note(64, T + 1.05, 0.7, 0.12);
+    } else { // win: small bright arpeggio, no fanfare cheese
+      seq([72,76,79,84,79,84], T, 0.16, 0.20);
+      note(48, T, 1.4, 0.12, "sine"); note(60, T, 1.4, 0.10, "sine");
+    }
+  }
+  return {
+    unlock: ensure, start, stop, sting,
+    get playing() { return playing; },
+    get enabled() { return enabled; },
+    setEnabled(v) { enabled = v; if (!v) stop(); },
+    suspend() { if (ctx && playing) ctx.suspend(); },
+    resume() { if (ctx && playing && enabled) ctx.resume(); }
+  };
+})();
+
 /* ---------- game flow ---------- */
 let lastTick = performance.now();
 function tick(now) {
@@ -298,16 +400,17 @@ function tick(now) {
       state.phase = "playing"; state.startedAt = now; state.elapsed = 0;
       state.health = 100; state.expr = "";
       statusEl.textContent = "一分鐘挑戰開始，撐住不要笑！";
+      Music.start();
     }
     return;
   }
   if (state.phase !== "playing" && state.phase !== "paused") return;
   const faceFresh = now - state.faceSeenAt < 900;
   if (!faceFresh && state.phase === "playing") {
-    state.phase = "paused"; setExpression("waiting");
+    state.phase = "paused"; setExpression("waiting"); Music.suspend();
     statusEl.textContent = "偵測不到臉，遊戲暫停——回來面對蒙娜麗莎。";
   } else if (faceFresh && state.phase === "paused") {
-    state.phase = "playing"; state.expr = "";
+    state.phase = "playing"; state.expr = ""; Music.resume();
     statusEl.textContent = "回來了。繼續撐住！";
   }
   if (state.phase !== "playing") return;
@@ -327,7 +430,7 @@ function tick(now) {
 function gameOver() {
   state.phase = "over";
   setExpression("smug"); // settle on the smug face behind the result overlay
-  state.gazeTX = -0.35; state.gazeTY = 0.7;
+  state.gazeTX = -0.35; state.gazeTY = 0.7; Music.sting("lose");
   overlayTitle.textContent = "你笑了！";
   overlayText.textContent = `你撐了 ${state.elapsed.toFixed(1)} 秒。蒙娜麗莎表示：下次再來。`;
   $("startBtn").textContent = "再挑戰一次";
@@ -335,7 +438,7 @@ function gameOver() {
 }
 function gameWin() {
   state.phase = "over";
-  setExpression("steady");
+  setExpression("steady"); Music.sting("win");
   overlayTitle.textContent = "撐滿一分鐘！";
   overlayText.textContent = "你贏了。五百年來第一次有人面對她的顏藝全身而退。";
   $("startBtn").textContent = "再挑戰一次";
@@ -432,7 +535,17 @@ function startShow() {
   setExpression("serious");
   statusEl.textContent = "表情秀模式：一分鐘編排循環，移動滑鼠或手指她的眼睛會跟著你。";
 }
-$("startBtn").addEventListener("click", startCamera);
+$("startBtn").addEventListener("click", () => { Music.unlock(); startCamera(); });
+$("muteBtn").addEventListener("click", () => {
+  if (state.mode === "show" && !Music.playing && Music.enabled) {
+    Music.unlock(); Music.start();
+    $("muteBtn").textContent = "音樂：開";
+  } else {
+    Music.setEnabled(!Music.enabled);
+    $("muteBtn").textContent = Music.enabled ? "音樂：開" : "音樂：關";
+    if (Music.enabled && state.phase === "playing") Music.start();
+  }
+});
 $("showBtn").addEventListener("click", startShow);
 window.addEventListener("pointermove", (e) => {
   if (state.mode === "camera") return;
