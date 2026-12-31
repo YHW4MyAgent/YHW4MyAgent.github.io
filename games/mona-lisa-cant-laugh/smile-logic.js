@@ -126,9 +126,9 @@
 
 
   /* Lose rules (Yi-hen, v0.12.2): smiling continuously for
-     0.5 seconds loses; no face detected for 5 seconds loses.
+     0.3 seconds loses; no face detected for 5 seconds loses.
      Pure + unit-testable. */
-  var SMILE_LIMIT = 0.5, NOFACE_LIMIT = 5;
+  var SMILE_LIMIT = 0.3, NOFACE_LIMIT = 5;
   function createJudge() { return { smileFor: 0, noFaceFor: 0, verdict: null }; }
   function updateJudge(j, dt, smiling, facePresent) {
     if (j.verdict) return j.verdict;
