@@ -72,12 +72,12 @@
      "近距離也可以像拍照軟體誇張的表情濾鏡那樣"), rotating so no
      two punches look alike. Still only the painting, warped. */
   var CLOSEUPS = [
-    { start: 27.0, dur: 1.1, filter: "eyes" },    // eyeroll + big eyes
-    { start: 31.0, dur: 1.2, filter: "squeeze" }, // sour + features bunched to centre
-    { start: 39.0, dur: 1.3, filter: "stretch" }, // zoom + face stretched long
-    { start: 43.8, dur: 1.2, filter: "mouth" },   // mosaic + big mouth
-    { start: 50.2, dur: 1.1, filter: "nose" },    // sour + big nose
-    { start: 53.4, dur: 1.3, filter: "squash" }   // mosaic + face squashed wide
+    { start: 27.0, dur: 1.1, filter: "eyes", accessory: "heart" },   // eyeroll + heart shades
+    { start: 31.0, dur: 1.2, filter: "squeeze", accessory: "makeup" }, // sour + heavy makeup
+    { start: 39.0, dur: 1.3, filter: "stretch", accessory: "sleepmask" }, // zoom + sleep mask on forehead
+    { start: 43.8, dur: 1.2, filter: "mouth", accessory: "rednose" },  // mosaic + clown nose
+    { start: 50.2, dur: 1.1, filter: "nose", accessory: "round" },     // sour + big round glasses
+    { start: 53.4, dur: 1.3, filter: "squash", accessory: "spiral" }  // mosaic + spiral glasses
   ];
   function smoothstep(v) {
     var x = clamp01(v);
@@ -96,6 +96,14 @@
     }
     return 0;
   }
+  function closeupAccessoryAt(t) {
+    var s = Math.max(0, Number(t) || 0);
+    for (var i = 0; i < CLOSEUPS.length; i++) {
+      var c = CLOSEUPS[i];
+      if (s >= c.start && s <= c.start + c.dur) return c.accessory;
+    }
+    return null;
+  }
   function closeupFilterAt(t) {
     var s = Math.max(0, Number(t) || 0);
     for (var i = 0; i < CLOSEUPS.length; i++) {
@@ -108,11 +116,12 @@
     var s = Math.max(0, Number(t) || 0);
     var closeup = closeupAt(s);
     var filter = closeupFilterAt(s);
-    if (s < 3) return { expr: "serious", phase: "intro", closeup: closeup, filter: filter };
-    if (s < 23) return { expr: BASIC[Math.floor((s - 3) / 2.5) % BASIC.length], phase: "basic", closeup: closeup, filter: filter };
-    if (s < 39) return { expr: ADVANCED_SLOW[Math.floor((s - 23) / 2) % ADVANCED_SLOW.length], phase: "advanced", closeup: closeup, filter: filter };
-    if (s < 57) return { expr: ADVANCED_FAST[Math.floor((s - 39) / 1.6) % ADVANCED_FAST.length], phase: "advanced", closeup: closeup, filter: filter };
-    return { expr: "steady", phase: "finale", closeup: closeup, filter: filter };
+    var accessory = closeupAccessoryAt(s);
+    if (s < 3) return { expr: "serious", phase: "intro", closeup: closeup, filter: filter, accessory: accessory };
+    if (s < 23) return { expr: BASIC[Math.floor((s - 3) / 2.5) % BASIC.length], phase: "basic", closeup: closeup, filter: filter, accessory: accessory };
+    if (s < 39) return { expr: ADVANCED_SLOW[Math.floor((s - 23) / 2) % ADVANCED_SLOW.length], phase: "advanced", closeup: closeup, filter: filter, accessory: accessory };
+    if (s < 57) return { expr: ADVANCED_FAST[Math.floor((s - 39) / 1.6) % ADVANCED_FAST.length], phase: "advanced", closeup: closeup, filter: filter, accessory: accessory };
+    return { expr: "steady", phase: "finale", closeup: closeup, filter: filter, accessory: accessory };
   }
 
   return {
@@ -120,6 +129,7 @@
     CLOSEUPS: CLOSEUPS,
     closeupAt: closeupAt,
     closeupFilterAt: closeupFilterAt,
+    closeupAccessoryAt: closeupAccessoryAt,
     timelineAt: timelineAt,
     clamp01: clamp01,
     rawSmile: rawSmile,

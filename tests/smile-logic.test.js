@@ -76,6 +76,12 @@ assert.deepStrictEqual(S.CLOSEUPS.map(c => c.filter),
   ["eyes", "squeeze", "stretch", "mouth", "nose", "squash"]);
 for (const c of S.CLOSEUPS)
   assert.strictEqual(S.timelineAt(c.start + c.dur / 2).filter, c.filter);
+// Realistic accessories/makeup rotate with the close-ups too.
+assert.deepStrictEqual(S.CLOSEUPS.map(c => c.accessory),
+  ["heart", "makeup", "sleepmask", "rednose", "round", "spiral"]);
+for (const c of S.CLOSEUPS)
+  assert.strictEqual(S.timelineAt(c.start + c.dur / 2).accessory, c.accessory);
+assert.strictEqual(S.timelineAt(10).accessory, null);
 {
   // Total close-up time stays a punchline, not the whole game.
   let total = 0;

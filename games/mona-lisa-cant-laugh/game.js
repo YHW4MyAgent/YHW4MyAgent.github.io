@@ -60,7 +60,7 @@ const EXPRESSIONS = {
      out and shifted to one side, chin tucked -- whole face bunched up. */
   mosaic:     { label: "馬賽克臉", p: { mosaic: 1, browFurrow: 1, noseScrunch: 1, pout: 1, cheek: 0.8, squint: 0.6 } }
 };
-const PARAM_KEYS = ["browOne","browRaise","browFurrow","squint","eyeWide","mouthOpen","pout","cheek","suppress","zoom","closeup","filterEyes","filterMouth","filterNose","filterSqueeze","filterStretch","filterSquash","noseScrunch","grin","tilt","anger","laugh","sad","fear","asym","eyeRoll","kiss","sour","steady","smug","mosaic"];
+const PARAM_KEYS = ["browOne","browRaise","browFurrow","squint","eyeWide","mouthOpen","pout","cheek","suppress","zoom","closeup","filterEyes","filterMouth","filterNose","filterSqueeze","filterStretch","filterSquash","accessory","noseScrunch","grin","tilt","anger","laugh","sad","fear","asym","eyeRoll","kiss","sour","steady","smug","mosaic"];
 
 const state = {
   mode: "idle",            // idle | show | camera
@@ -69,7 +69,7 @@ const state = {
   gazeX: 0, gazeY: 0, gazeTX: 0, gazeTY: 0,
   proximity: 0, smile: 0, health: 100, elapsed: 0,
   baseline: 0, calibSamples: [], calibEnds: 0,
-  caughtUntil: 0, showStartedAt: 0,
+  caughtUntil: 0, showStartedAt: 0, accessory: null,
   faceSeenAt: 0, startedAt: 0, pausedAccum: 0, pauseStartedAt: 0, blinkAt: 2000, blinkUntil: 0,
   stream: null, landmarker: null, detecting: false, lastDetect: 0
 };
@@ -94,6 +94,8 @@ function driveTimeline(elapsed, now) {
   state.target.closeup = tl.closeup || 0;
   for (const [name, key] of Object.entries(FILTER_KEYS))
     state.target[key] = tl.filter === name ? (tl.closeup || 0) : 0;
+  if (tl.accessory) state.accessory = tl.accessory;
+  state.target.accessory = tl.accessory ? (tl.closeup || 0) : 0;
 }
 const FILTER_KEYS = {
   eyes: "filterEyes", mouth: "filterMouth", nose: "filterNose",
@@ -101,6 +103,7 @@ const FILTER_KEYS = {
 };
 function clearCloseup() {
   state.target.closeup = 0;
+  state.target.accessory = 0;
   Object.values(FILTER_KEYS).forEach(k => { state.target[k] = 0; });
 }
 
@@ -263,6 +266,201 @@ function drawWarped(p, blink, now) {
     }
   }
 }
+
+/* ---------- realistic accessories & makeup (v0.10.0 close-ups) ----------
+   Yi-hen: no cartoon elements, but realistic funny glasses / sleep
+   mask / special makeup are welcome. Everything is drawn in code
+   (no external assets) with gradients, highlights and soft shadows
+   for material feel, positioned on the painting landmarks inside the
+   same zoom/tilt transform, so accessories ride the warp, head tilt
+   and super close-up scaling. Rotated by the timeline, close-ups only. */
+function drawAccessory(p) {
+  const a = p.accessory;
+  if (!state.accessory || a < 0.02) return;
+  const gx = state.gazeX * 5, gy = state.gazeY * 3;
+  const eyeL = { x: LM.eyeL.x * W + gx, y: LM.eyeL.y * H + gy };
+  const eyeR = { x: LM.eyeR.x * W + gx, y: LM.eyeR.y * H + gy };
+  const nose = { x: 0.502 * W + gx * 0.6, y: 0.548 * H };
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, a * 1.15);
+  const pop = 0.94 + 0.06 * a;
+  ctx.translate(W * 0.505, H * 0.47); ctx.scale(pop, pop); ctx.translate(-W * 0.505, -H * 0.47);
+  const shadow = (blur, dy) => {
+    ctx.shadowColor = "rgba(20,10,5,0.45)"; ctx.shadowBlur = blur; ctx.shadowOffsetY = dy;
+  };
+  const noShadow = () => { ctx.shadowColor = "transparent"; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; };
+  const lensShine = (x, y, w, h) => {
+    ctx.save();
+    ctx.beginPath(); ctx.ellipse(x, y, w, h, 0, 0, Math.PI * 2); ctx.clip();
+    const g = ctx.createLinearGradient(x - w, y - h, x + w, y + h);
+    g.addColorStop(0, "rgba(255,255,255,0.28)");
+    g.addColorStop(0.45, "rgba(255,255,255,0.04)");
+    g.addColorStop(0.62, "rgba(255,255,255,0.20)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g; ctx.fillRect(x - w, y - h, w * 2, h * 2);
+    ctx.restore();
+  };
+  const temples = (y, color) => {
+    ctx.strokeStyle = color; ctx.lineCap = "round";
+    ctx.lineWidth = 13;
+    ctx.beginPath(); ctx.moveTo(eyeL.x - 82, y - 8); ctx.quadraticCurveTo(W * 0.24, y - 22, W * 0.205, y + 16); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(eyeR.x + 82, y - 8); ctx.quadraticCurveTo(W * 0.775, y - 22, W * 0.81, y + 16); ctx.stroke();
+  };
+  const bridge = (y, color, wdt) => {
+    ctx.strokeStyle = color; ctx.lineWidth = wdt; ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(eyeL.x + 62, y);
+    ctx.quadraticCurveTo(W * 0.507, y - 26, eyeR.x - 62, y);
+    ctx.stroke();
+    // nose pads
+    ctx.lineWidth = 6; ctx.strokeStyle = "rgba(240,230,210,0.75)";
+    ctx.beginPath(); ctx.moveTo(W * 0.487, y + 8); ctx.lineTo(W * 0.480, y + 30); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(W * 0.528, y + 8); ctx.lineTo(W * 0.535, y + 30); ctx.stroke();
+  };
+  const rim = (x, y, w, h, color, wdt) => {
+    shadow(14, 7);
+    ctx.beginPath(); ctx.ellipse(x, y, w, h, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = color; ctx.lineWidth = wdt; ctx.stroke();
+    noShadow();
+    ctx.beginPath(); ctx.ellipse(x, y, w - wdt * 0.32, h - wdt * 0.32, 0, Math.PI * 1.05, Math.PI * 1.55);
+    ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = 4; ctx.stroke();
+  };
+  const heartPath = (x, y, s) => {
+    ctx.beginPath();
+    ctx.moveTo(x, y + s * 0.78);
+    ctx.bezierCurveTo(x - s * 1.25, y - s * 0.05, x - s * 0.72, y - s * 0.95, x, y - s * 0.38);
+    ctx.bezierCurveTo(x + s * 0.72, y - s * 0.95, x + s * 1.25, y - s * 0.05, x, y + s * 0.78);
+    ctx.closePath();
+  };
+
+  if (state.accessory === "round" || state.accessory === "spiral") {
+    const frame = state.accessory === "round" ? "#2b2118" : "#3a2c4a";
+    temples(eyeL.y, frame);
+    for (const eye of [eyeL, eyeR]) {
+      ctx.beginPath(); ctx.ellipse(eye.x, eye.y, 80, 76, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(210,225,235,0.13)"; ctx.fill();
+      if (state.accessory === "spiral") {
+        ctx.save();
+        ctx.beginPath(); ctx.ellipse(eye.x, eye.y, 72, 68, 0, 0, Math.PI * 2); ctx.clip();
+        ctx.strokeStyle = "rgba(30,25,45,0.88)"; ctx.lineWidth = 9; ctx.lineCap = "round";
+        ctx.beginPath();
+        for (let t = 0; t <= Math.PI * 7; t += 0.12) {
+          const r = 4 + t * 3.1;
+          const px = eye.x + Math.cos(t) * r, py = eye.y + Math.sin(t) * r * 0.94;
+          t === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+      lensShine(eye.x, eye.y, 80, 76);
+      rim(eye.x, eye.y, 80, 76, frame, 15);
+    }
+    bridge(eyeL.y - 18, frame, 13);
+  } else if (state.accessory === "heart") {
+    temples(eyeL.y, "#7d1f2d");
+    for (const eye of [eyeL, eyeR]) {
+      shadow(16, 8);
+      heartPath(eye.x, eye.y + 4, 82);
+      const g = ctx.createLinearGradient(eye.x - 70, eye.y - 70, eye.x + 70, eye.y + 80);
+      g.addColorStop(0, "rgba(190,40,70,0.82)");
+      g.addColorStop(0.55, "rgba(120,15,45,0.88)");
+      g.addColorStop(1, "rgba(70,8,30,0.92)");
+      ctx.fillStyle = g; ctx.fill();
+      noShadow();
+      heartPath(eye.x, eye.y + 4, 82);
+      ctx.strokeStyle = "#4d0d1d"; ctx.lineWidth = 10; ctx.stroke();
+      ctx.save(); heartPath(eye.x, eye.y + 4, 74); ctx.clip();
+      const shine = ctx.createLinearGradient(eye.x - 80, eye.y - 80, eye.x + 60, eye.y + 70);
+      shine.addColorStop(0, "rgba(255,255,255,0.42)");
+      shine.addColorStop(0.4, "rgba(255,255,255,0.03)");
+      shine.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = shine; ctx.fillRect(eye.x - 90, eye.y - 90, 180, 180);
+      ctx.restore();
+    }
+    bridge(eyeL.y - 26, "#7d1f2d", 12);
+  } else if (state.accessory === "sleepmask") {
+    // Pushed up on the forehead, eyes free -- the funny way to wear it.
+    const cx = W * 0.505, cy = H * 0.334;
+    ctx.strokeStyle = "#4a3550"; ctx.lineWidth = 17; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(cx - 168, cy); ctx.quadraticCurveTo(W * 0.22, cy - 16, W * 0.205, cy + 42); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx + 168, cy); ctx.quadraticCurveTo(W * 0.79, cy - 16, W * 0.81, cy + 42); ctx.stroke();
+    shadow(20, 10);
+    ctx.beginPath();
+    ctx.moveTo(cx - 178, cy - 34);
+    ctx.quadraticCurveTo(cx - 90, cy - 66, cx, cy - 40);
+    ctx.quadraticCurveTo(cx + 90, cy - 66, cx + 178, cy - 34);
+    ctx.quadraticCurveTo(cx + 186, cy + 38, cx + 96, cy + 52);
+    ctx.quadraticCurveTo(cx, cy + 30, cx - 96, cy + 52);
+    ctx.quadraticCurveTo(cx - 186, cy + 38, cx - 178, cy - 34);
+    ctx.closePath();
+    const g = ctx.createLinearGradient(cx, cy - 66, cx, cy + 56);
+    g.addColorStop(0, "#8a5f86"); g.addColorStop(0.5, "#6d4669"); g.addColorStop(1, "#4e2f4c");
+    ctx.fillStyle = g; ctx.fill();
+    noShadow();
+    ctx.strokeStyle = "rgba(255,230,240,0.65)"; ctx.lineWidth = 3;
+    ctx.setLineDash([9, 7]); ctx.stroke(); ctx.setLineDash([]);
+    // closed-eye embroidery + sheen
+    ctx.strokeStyle = "rgba(255,240,245,0.9)"; ctx.lineWidth = 6; ctx.lineCap = "round";
+    for (const dx of [-82, 82]) {
+      ctx.beginPath(); ctx.arc(cx + dx, cy - 6, 34, Math.PI * 0.15, Math.PI * 0.85); ctx.stroke();
+      for (let i = -1; i <= 1; i++) {
+        ctx.beginPath();
+        ctx.moveTo(cx + dx + i * 24, cy + 24);
+        ctx.lineTo(cx + dx + i * 28, cy + 38);
+        ctx.stroke();
+      }
+    }
+    const sheen = ctx.createLinearGradient(cx - 180, cy - 60, cx + 120, cy + 50);
+    sheen.addColorStop(0, "rgba(255,255,255,0.20)"); sheen.addColorStop(0.5, "rgba(255,255,255,0)");
+    ctx.fillStyle = sheen; ctx.fill();
+  } else if (state.accessory === "makeup") {
+    // Heavy blush + exaggerated eyeshadow, soft-edged like real makeup.
+    for (const [x, y] of [[W * 0.355, H * 0.535], [W * 0.655, H * 0.53]]) {
+      const g = ctx.createRadialGradient(x, y, 6, x, y, 86);
+      g.addColorStop(0, "rgba(225,80,95,0.62)");
+      g.addColorStop(0.55, "rgba(220,90,100,0.34)");
+      g.addColorStop(1, "rgba(220,90,100,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.ellipse(x, y, 88, 62, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    for (const eye of [eyeL, eyeR]) {
+      const g = ctx.createRadialGradient(eye.x, eye.y - 34, 8, eye.x, eye.y - 30, 88);
+      g.addColorStop(0, "rgba(90,60,160,0.66)");
+      g.addColorStop(0.6, "rgba(120,80,170,0.34)");
+      g.addColorStop(1, "rgba(120,80,170,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.ellipse(eye.x, eye.y - 32, 84, 52, 0, Math.PI, Math.PI * 2); ctx.fill();
+      // winged liner
+      ctx.strokeStyle = "rgba(25,18,30,0.9)"; ctx.lineWidth = 8; ctx.lineCap = "round";
+      const dir = eye === eyeL ? -1 : 1;
+      ctx.beginPath();
+      ctx.moveTo(eye.x - dir * 52, eye.y - 8);
+      ctx.quadraticCurveTo(eye.x, eye.y - 30, eye.x + dir * 58, eye.y - 16);
+      ctx.lineTo(eye.x + dir * 86, eye.y - 34);
+      ctx.stroke();
+    }
+    // glossy lipstick over her own lips
+    const mx = LM.mouth.x * W, my = LM.mouth.y * H;
+    const lg = ctx.createRadialGradient(mx - 12, my - 8, 4, mx, my, 62);
+    lg.addColorStop(0, "rgba(235,110,130,0.75)");
+    lg.addColorStop(0.6, "rgba(190,45,75,0.62)");
+    lg.addColorStop(1, "rgba(170,35,65,0)");
+    ctx.fillStyle = lg;
+    ctx.beginPath(); ctx.ellipse(mx, my, 62, 27, 0, 0, Math.PI * 2); ctx.fill();
+  } else if (state.accessory === "rednose") {
+    shadow(18, 9);
+    const g = ctx.createRadialGradient(nose.x - 15, nose.y - 17, 5, nose.x, nose.y, 46);
+    g.addColorStop(0, "#ff8a7a"); g.addColorStop(0.35, "#e83a30");
+    g.addColorStop(0.8, "#b81d1d"); g.addColorStop(1, "#7d1010");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(nose.x, nose.y, 44, 0, Math.PI * 2); ctx.fill();
+    noShadow();
+    ctx.beginPath(); ctx.ellipse(nose.x - 16, nose.y - 19, 13, 8, -0.6, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255,255,255,0.75)"; ctx.fill();
+  }
+  ctx.restore();
+}
+
 let lastRender = performance.now(), perfFrames = 0, perfMs = 0;
 function render(now) {
   requestAnimationFrame(render);
@@ -274,7 +472,7 @@ function render(now) {
     // Close-up punches in fast and releases a touch slower; the
     // timeline envelope already smooths both ends.
     const rate = k === "zoom" ? 3.2
-      : (k === "closeup" || k.startsWith("filter")) ? (state.target[k] > state.params[k] ? 11 : 6)
+      : (k === "closeup" || k.startsWith("filter") || k === "accessory") ? (state.target[k] > state.params[k] ? 11 : 6)
       : 7;
     const e = 1 - Math.exp(-dt * rate);
     state.params[k] += (state.target[k] - state.params[k]) * e;
@@ -312,6 +510,7 @@ function render(now) {
   }
   if (qs.has("blink")) blink = Math.min(1, Math.max(0, parseFloat(qs.get("blink")) || 0));
   drawWarped(p, blink, now);
+  drawAccessory(p);
   if (DEBUG) {
     ctx.strokeStyle = "#ff3860"; ctx.lineWidth = 2;
     Object.values(LM).forEach(pt => {
@@ -623,5 +822,9 @@ if (qs.has("show")) {
     }
     const filterKey = FILTER_KEYS[qs.get("filter")];
     if (filterKey) { state.target[filterKey] = 1; state.params[filterKey] = 1; }
+    if (qs.has("accessory")) {
+      state.accessory = qs.get("accessory");
+      state.target.accessory = 1; state.params.accessory = 1;
+    }
   }
 }
