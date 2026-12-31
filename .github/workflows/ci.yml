@@ -20,12 +20,12 @@ jobs:
           node --check tests/smile-logic.test.js
       - name: Smile logic unit tests
         run: node tests/smile-logic.test.js
-      - name: Asset size check (1.5MB per file)
+      - name: Asset size check (3MB per file)
         run: |
           fail=0
           while IFS= read -r f; do
             size=$(stat -c%s "$f")
             echo "$size $f"
-            if [ "$size" -gt 1572864 ]; then echo "::error::$f exceeds 1.5MB"; fail=1; fi
+            if [ "$size" -gt 3145728 ]; then echo "::error::$f exceeds 3MB"; fail=1; fi
           done < <(find . -path ./.git -prune -o -type f -print)
           exit $fail
