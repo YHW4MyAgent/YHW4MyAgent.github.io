@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>蒙娜麗莎不能笑</title>
+<meta name="description" content="蒙娜麗莎用顏藝攻擊想逗你笑，你能撐多久？相機畫面只在你的裝置上運算。">
+<style>
+  :root { --bg:#171310; --panel:#221b14; --ink:#ece2d0; --muted:#b8a888; --gold:#c8a86a; --danger:#d96a55; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--bg); color:var(--ink); font-family:"Noto Serif TC","Songti TC",serif;
+         min-height:100dvh; display:flex; flex-direction:column; align-items:center; padding:14px 12px 22px; }
+  header { text-align:center; margin-bottom:10px; }
+  h1 { font-size:clamp(24px,6vw,36px); letter-spacing:.14em; font-weight:700; }
+  header p { color:var(--muted); font-size:13px; margin-top:4px; letter-spacing:.06em; }
+  .frame { position:relative; width:min(94vw,480px); border:10px solid #3a2c1c; outline:2px solid var(--gold);
+           box-shadow:0 18px 44px rgba(0,0,0,.55); background:#241b12; }
+  canvas#stage { display:block; width:100%; height:auto; }
+  #pip { position:absolute; top:10px; right:10px; width:26%; aspect-ratio:4/3; object-fit:cover;
+         transform:scaleX(-1); border:2px solid rgba(236,226,208,.75); border-radius:6px; background:#000; }
+  #caption { position:absolute; left:0; right:0; bottom:0; padding:26px 16px 12px; text-align:center;
+             font-size:clamp(17px,4.6vw,22px); letter-spacing:.05em; color:#fff7e8;
+             background:linear-gradient(transparent, rgba(10,6,3,.78)); text-shadow:0 1px 6px #000; }
+  .hud { width:min(94vw,480px); margin-top:14px; display:grid; gap:9px; font-size:13px; color:var(--muted); }
+  .row { display:flex; align-items:center; gap:10px; }
+  .row label { width:52px; flex:none; letter-spacing:.1em; }
+  .bar { flex:1; height:12px; background:#33291c; border:1px solid #55452e; border-radius:6px; position:relative; overflow:hidden; }
+  .bar .fill { height:100%; width:0; background:var(--gold); transition:width .12s linear; }
+  .bar .fill.danger { background:var(--danger); }
+  .bar .mark { position:absolute; top:0; bottom:0; left:45%; width:2px; background:var(--danger); }
+  #healthFill { width:100%; background:#9db380; }
+  #timer { font-size:17px; color:var(--ink); min-width:76px; text-align:right; font-variant-numeric:tabular-nums; }
+  #status { text-align:center; min-height:20px; }
+  #overlay { position:fixed; inset:0; background:rgba(12,9,6,.82); display:flex; align-items:center; justify-content:center; padding:20px; z-index:5; }
+  #overlay.hidden { display:none; }
+  .card { background:var(--panel); border:1px solid #55452e; border-radius:12px; padding:26px 24px; max-width:420px; text-align:center; }
+  .card h2 { letter-spacing:.12em; margin-bottom:12px; font-size:24px; }
+  .card p { color:var(--muted); line-height:1.75; font-size:15px; margin-bottom:18px; }
+  .card button { display:block; width:100%; padding:14px; margin-top:10px; font-size:17px; letter-spacing:.1em;
+                 font-family:inherit; border-radius:8px; cursor:pointer; border:1px solid var(--gold);
+                 background:var(--gold); color:#241b12; font-weight:700; }
+  .card button.ghost { background:transparent; color:var(--ink); }
+  footer { margin-top:16px; color:#7d6f57; font-size:12px; text-align:center; line-height:1.7; }
+</style>
+</head>
+<body>
+<header>
+  <h1>蒙娜麗莎不能笑</h1>
+  <p>她盯著你五百年了，今天換她逗你笑</p>
+</header>
+
+<div class="frame">
+  <canvas id="stage" width="800" height="929"></canvas>
+  <video id="pip" playsinline muted autoplay></video>
+  <div id="caption">……</div>
+</div>
+
+<div class="hud">
+  <div class="row"><label>笑意值</label>
+    <div class="bar"><div class="fill" id="smileFill"></div><div class="mark"></div></div>
+    <div id="timer">0.0 秒</div>
+  </div>
+  <div class="row"><label>忍耐力</label>
+    <div class="bar"><div class="fill" id="healthFill"></div></div>
+    <div style="min-width:76px"></div>
+  </div>
+  <div id="status">按開始，允許前鏡頭，她就會開始盯著你。</div>
+</div>
+
+<div id="overlay">
+  <div class="card">
+    <h2 id="overlayTitle">蒙娜麗莎不能笑</h2>
+    <p id="overlayText">她會先一本正經盯著你，視線跟著你移動，然後開始顏藝攻擊。
+       你要做的只有一件事：不要笑。笑意值超過紅線，忍耐力就會被扣光。<br>
+       相機畫面只在你的裝置上運算，不上傳、不錄影。</p>
+    <button id="startBtn">開相機開始</button>
+    <button id="showBtn" class="ghost">不開相機，先看表情秀</button>
+  </div>
+</div>
+
+<footer>原畫：Leonardo da Vinci《蒙娜麗莎》（公有領域，Wikimedia Commons）<br>最小驗證版 v1</footer>
+
+<script src="assets/mona-image.js"></script>
+<script src="smile-logic.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

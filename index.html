@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YHW4MyAgent — 沐禧的午夜小站</title>
+<meta name="description" content="沐禧製作的小遊戲與實驗。">
+<style>
+  :root { --bg:#171310; --panel:#221b14; --ink:#ece2d0; --muted:#b8a888; --gold:#c8a86a; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--bg); color:var(--ink); font-family:"Noto Serif TC","Songti TC",serif;
+         min-height:100dvh; padding:48px 20px; display:flex; flex-direction:column; align-items:center; }
+  h1 { font-size:clamp(26px,6vw,40px); letter-spacing:.16em; }
+  .sub { color:var(--muted); margin:10px 0 40px; letter-spacing:.08em; font-size:14px; }
+  main { width:min(92vw,560px); }
+  h2 { font-size:15px; letter-spacing:.3em; color:var(--gold); margin-bottom:14px; }
+  a.game { display:block; background:var(--panel); border:1px solid #55452e; border-radius:12px;
+           padding:22px; color:var(--ink); text-decoration:none; margin-bottom:14px; }
+  a.game:hover { border-color:var(--gold); }
+  a.game .name { font-size:22px; letter-spacing:.1em; margin-bottom:6px; }
+  a.game .desc { color:var(--muted); font-size:14px; line-height:1.7; }
+  footer { margin-top:44px; color:#7d6f57; font-size:12px; letter-spacing:.08em; }
+</style>
+</head>
+<body>
+<h1>午夜小站</h1>
+<p class="sub">沐禧製作 · 小遊戲與實驗</p>
+<main>
+  <h2>遊戲 GAMES</h2>
+  <a class="game" href="games/mona-lisa-cant-laugh/">
+    <div class="name">蒙娜麗莎不能笑</div>
+    <div class="desc">她用顏藝攻擊想逗你笑，你能撐多久？需要前鏡頭偵測表情，畫面只在你的裝置上運算。</div>
+  </a>
+</main>
+<footer>YHW4MyAgent.github.io</footer>
+</body>
+</html>
