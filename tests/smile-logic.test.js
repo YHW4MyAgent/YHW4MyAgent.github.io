@@ -320,16 +320,17 @@ for (const t of [0.2, 0.4, 0.6])
 }
 
 
-// v0.11.0 lose rules: smile continuously >2s, or no face 5s.
+// Lose rules (v0.12.2): smile continuously 0.5s, or no face 5s.
 {
   let j = S.createJudge();
-  assert.strictEqual(S.updateJudge(j, 1.9, true, true), null);
-  assert.strictEqual(S.updateJudge(j, 0.2, true, true), "smile");
+  assert.strictEqual(S.SMILE_LIMIT, 0.5);
+  assert.strictEqual(S.updateJudge(j, 0.49, true, true), null);
+  assert.strictEqual(S.updateJudge(j, 0.02, true, true), "smile");
   // Interrupted smile resets the clock.
   j = S.createJudge();
-  S.updateJudge(j, 1.9, true, true);
+  S.updateJudge(j, 0.49, true, true);
   S.updateJudge(j, 0.1, false, true);
-  assert.strictEqual(S.updateJudge(j, 1.9, true, true), null);
+  assert.strictEqual(S.updateJudge(j, 0.49, true, true), null);
   // No face: 4.9s survives, 5s loses; face returning resets.
   j = S.createJudge();
   assert.strictEqual(S.updateJudge(j, 4.9, false, false), null);
