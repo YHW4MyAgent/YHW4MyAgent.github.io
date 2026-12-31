@@ -1,5 +1,5 @@
 "use strict";
-/* 蒙娜麗莎不能笑 — 一分鐘挑戰 v0.6.1
+/* 蒙娜麗莎不能笑 — 一分鐘挑戰 v0.7.0
    相機畫面只在本裝置運算，不上傳、不錄影、不存照片。 */
 const $ = (id) => document.getElementById(id);
 const canvas = $("stage"), ctx = canvas.getContext("2d");
@@ -282,7 +282,7 @@ function render(now) {
 }
 
 
-/* ---------- Für Elise on a school kid's recorder (v0.6.1) ----------
+/* ---------- Für Elise on a school kid's recorder (v0.7.0) ----------
    Yi-hen: the synthesised piano sounded muffled (that was the stacked
    lowpass + generated reverb + octave doubling, not the camera or the
    network), so the whole minute is now one kid blowing a recorder --

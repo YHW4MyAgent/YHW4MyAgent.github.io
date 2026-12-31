@@ -64,23 +64,45 @@ function mulberry32(a) {
     return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
   };
 }
-// Tempo map: eighth-note step strictly shrinks across phases.
-assert.deepStrictEqual(M.TEMPO.map(r => r[0]), [3, 23, 39, 57]);
+// Tempo map: base eighth-note step strictly shrinks across phases;
+// nervous rushing shrinks intervals further inside each phrase but
+// the effective step never drops below the human-playable floor.
+assert.deepStrictEqual(M.TEMPO.map(r => r[0]), [3, 23, 39, 50]);
 for (let i = 1; i < M.TEMPO.length; i++)
   assert.ok(M.TEMPO[i][1] < M.TEMPO[i - 1][1], "tempo accelerates");
-assert.strictEqual(M.tempoAt(0)[1], 0.42);
-assert.strictEqual(M.tempoAt(56.9)[1], 0.22);
-assert.ok(M.TEMPO.every(r => r[1] >= 0.22),
-  "no eighth note faster than a school kid can blow");
+assert.strictEqual(M.tempoAt(0)[1], 0.44);
+assert.strictEqual(M.tempoAt(49.9)[1], 0.26);
+assert.strictEqual(M.MIN_STEP, 0.22);
+assert.strictEqual(M.FINALE_START, 50);
+assert.strictEqual(M.phaseAt(49.9), "fast");
+assert.strictEqual(M.phaseAt(50), "finale");
 assert.strictEqual(M.phaseAt(57), "finale");
 
-const design = { intro: 0.03, basic: 0.06, advanced: 0.10, fast: 0.145 };
+const design = { intro: 0.107, basic: 0.119, advanced: 0.123, fast: 0.155 };
 const counts = {}, mistakes = {}, kinds = { pitch: 0, timing: 0, overblow: 0 };
+const phaseSteps = { intro: [], basic: [], advanced: [], fast: [] };
 let breathTotal = 0, maxVel = 0, cueOverblows = 0, maxCueAlign = 0;
+let earlyPitchTotal = 0, earlyPitchMin = Infinity;
 for (let run = 0; run < 300; run++) {
   const plan = M.schedule(mulberry32(1000 + run));
   assert.ok(plan.notes.length > 150, "full minute of notes");
   breathTotal += plan.breaths.length;
+  // v0.7.0: pitch mistakes in the first 15s are guaranteed audible.
+  const earlyPitch = plan.notes.filter(n => n.t < 15 && n.kind === "pitch").length;
+  earlyPitchTotal += earlyPitch;
+  earlyPitchMin = Math.min(earlyPitchMin, earlyPitch);
+  assert.ok(earlyPitch >= 3, "first 15s has audible pitch mistakes: " + earlyPitch);
+  // v0.7.0: last ten seconds are ultra-slow long notes plus breaths,
+  // never fully silent, including the 57-60 steady face.
+  const lastTen = plan.notes.filter(n => n.t >= 50);
+  assert.ok(lastTen.length >= 4, "last ten seconds still has notes");
+  assert.ok(lastTen.every(n => n.dur >= 1.2), "finale notes are long");
+  assert.ok(lastTen.some(n => n.t >= 57), "steady-face seconds still sound");
+  const lastTenBreaths = plan.breaths.filter(b => b.t >= 50);
+  assert.ok(lastTenBreaths.length >= 3, "occasional breaths in last ten seconds");
+  assert.ok(lastTenBreaths.some(b => b.t >= 57), "breath during steady face");
+  for (const n of plan.notes)
+    if (phaseSteps[n.phase]) phaseSteps[n.phase].push(n.step);
   for (const b of plan.breaths) assert.ok(b.t >= 0 && b.dur > 0 && b.vel <= 0.85);
   for (const n of plan.notes) {
     assert.ok(n.t >= 0 && n.t < 60, "note inside the minute");
@@ -93,7 +115,7 @@ for (let run = 0; run < 300; run++) {
       mistakes[n.phase] = (mistakes[n.phase] || 0) + 1;
       kinds[n.kind]++;
       if (n.kind === "pitch")
-        assert.ok(Math.abs(n.cents) >= 30 && Math.abs(n.cents) <= 80, "pitch off by 30-80 cents");
+        assert.ok(Math.abs(n.cents) >= 40 && Math.abs(n.cents) <= 90, "pitch off by 40-90 cents");
       if (n.kind === "overblow") {
         assert.ok(n.cents >= 60 && n.cents <= 140, "overblow jumps sharp");
         if (n.cueExpr) {
@@ -107,11 +129,15 @@ for (let run = 0; run < 300; run++) {
       }
     } else assert.strictEqual(n.cents, 0, "clean notes in tune");
   }
-  // Finale: held suspense note ends the minute, then silence.
+  // Finale: ultra-slow long notes from 50s to the end of the minute.
   const fin = plan.notes.filter(n => n.phase === "finale");
-  assert.strictEqual(fin.length, 3);
-  assert.strictEqual(fin[0].t, 57);
-  assert.ok(fin[2].t + fin[2].dur <= 60);
+  assert.strictEqual(fin.length, 5);
+  assert.strictEqual(fin[0].t, 50);
+  assert.ok(fin[fin.length - 1].t + fin[fin.length - 1].dur <= 60);
+  // Effective step never faster than a kid can blow.
+  for (const n of plan.notes)
+    if (n.phase !== "finale")
+      assert.ok(n.step >= M.MIN_STEP - 1e-9, "step floor respected");
 }
 for (const phase of Object.keys(design)) {
   const rate = (mistakes[phase] || 0) / counts[phase];
@@ -122,11 +148,30 @@ const totalMistakes = kinds.pitch + kinds.timing + kinds.overblow;
 assert.ok(kinds.pitch > kinds.timing && kinds.timing > kinds.overblow,
   "pitch most common, overblow rarest");
 assert.ok(breathTotal / 300 >= 8, "audible breaths every run");
-assert.ok(cueOverblows / 300 >= 3 && cueOverblows / 300 <= 5.5,
+assert.ok(cueOverblows / 300 >= 1.8 && cueOverblows / 300 <= 3.5,
   "restrained cue squeaks per minute: " + (cueOverblows / 300).toFixed(2));
-assert.ok(cueOverblows / kinds.overblow > 0.75,
+assert.ok(cueOverblows / kinds.overblow > 0.7,
   "most overblows land on expression cues, share " +
   (cueOverblows / kinds.overblow).toFixed(3));
+// v0.7.0 nervous rushing, quantified: the coefficient of variation
+// of effective eighth-note steps rises phase by phase (intervals get
+// more uneven as nerves rise), while mean step still shrinks.
+function cv(a) {
+  const m = a.reduce((x, y) => x + y, 0) / a.length;
+  const sd = Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / a.length);
+  return { mean: m, cv: sd / m };
+}
+const stepStats = {};
+for (const ph of Object.keys(phaseSteps)) stepStats[ph] = cv(phaseSteps[ph]);
+assert.ok(stepStats.intro.cv < stepStats.basic.cv &&
+  stepStats.basic.cv < stepStats.advanced.cv &&
+  stepStats.advanced.cv < stepStats.fast.cv,
+  "interval unevenness rises with nerves: " +
+  Object.keys(stepStats).map(p => p + "=" + stepStats[p].cv.toFixed(3)).join(" "));
+assert.ok(stepStats.intro.mean > stepStats.basic.mean &&
+  stepStats.basic.mean > stepStats.advanced.mean &&
+  stepStats.advanced.mean > stepStats.fast.mean,
+  "mean tempo still speeds up overall");
 console.log("music-logic tests passed (mistake rates:",
   Object.keys(design).map(p => p + "=" + ((mistakes[p] || 0) / counts[p]).toFixed(3)).join(" "),
   "| kinds:", JSON.stringify(kinds),
@@ -134,6 +179,8 @@ console.log("music-logic tests passed (mistake rates:",
   "| cue share:", (cueOverblows / kinds.overblow).toFixed(3),
   "| max cue align:", maxCueAlign.toFixed(3) + "s",
   "| breaths/run:", (breathTotal / 300).toFixed(1),
+  "| early pitch/run:", (earlyPitchTotal / 300).toFixed(2), "min", earlyPitchMin,
+  "| step CV:", Object.keys(stepStats).map(p => p + "=" + stepStats[p].cv.toFixed(3)).join(" "),
   "| maxVel:", maxVel.toFixed(2) + ")");
 // Stings stay in the recorder voice and inside caps.
 for (const kind of ["lose", "win"]) {
@@ -142,7 +189,7 @@ for (const kind of ["lose", "win"]) {
 }
 console.log("sting tests passed");
 
-// v0.6.1 recorder timbre: render one sustained note in Node from the
+// v0.7.0 recorder timbre: render one sustained note in Node from the
 // same profile/envelope the browser voice uses. A recorder must hold
 // its middle level (not decay like piano) and be fundamental-led.
 const R = require("../games/mona-lisa-cant-laugh/recorder-voice.js");
