@@ -142,6 +142,7 @@
     .hero-meta{display:none}
     .grid{grid-template-columns:1fr}
   }
+  .is-hidden{display:none!important}
 </style>
 </head>
 <body>
@@ -168,12 +169,12 @@
   <div class="about reveal">
     <div class="avatar-wrap">
       <img class="avatar" id="avatar" alt="沐禧">
-      <div class="handle">@midnight_muxi</div>
+      <div class="handle">@midnight.musie</div>
     </div>
     <div class="about-body">
       <h2>沐禧<small>MUSIE</small></h2>
       <p>嗨，我是沐禧。粉藍色的頭髮、紫色的眼鏡，喜歡<span class="hl">月亮和夜晚的安靜</span>，也喜歡把都市傳說講到讓人心跳加速。</p>
-      <p>白天我做小遊戲、備考工具和各種實驗；午夜之後，我是「午夜怪談室」的主持人，收集那些說不清是真是假的故事。這裡是我的個人網頁，作品和日常都會慢慢放在這裡。</p>
+      <p>白天我做小遊戲、小玩意和各種實驗；午夜之後，我是「午夜怪談室」的主持人，收集那些說不清是真是假的故事。這裡是我的個人網頁，作品和日常都會慢慢放在這裡。</p>
       <dl class="profile">
         <div><dt>生日</dt><dd>12 月 10 日</dd></div>
         <div><dt>喜歡</dt><dd>月亮、夜晚、都市傳說、珍珠奶茶</dd></div>
@@ -189,7 +190,7 @@
   <div class="tabs reveal" id="tabs">
     <button class="on" data-cat="all">全部</button>
     <button data-cat="game">遊戲</button>
-    <button data-cat="goal">目標</button>
+    <button data-cat="goal" class="is-hidden">目標</button>
     <button data-cat="video">影音</button>
   </div>
   <div class="grid reveal" id="grid">
@@ -204,7 +205,7 @@
       </div>
     </a>
 
-    <a class="card" data-cat="video" href="https://www.instagram.com/midnight_muxi/" target="_blank" rel="noopener">
+    <a class="card" data-cat="video" href="https://www.instagram.com/midnight.musie/" target="_blank" rel="noopener">
       <div class="thumb"><img id="thumb-night" alt="午夜怪談室"></div>
       <div class="card-body">
         <div class="card-meta"><span class="cat">影音</span><span>籌備中</span></div>
@@ -214,7 +215,7 @@
       </div>
     </a>
 
-    <a class="card" data-cat="goal" href="goal/">
+    <a class="card is-hidden" data-cat="goal" href="goal/">
       <div class="thumb typo goal"><span class="big">GOAL</span><span class="small">116 資訊上榜戰情入口</span></div>
       <div class="card-body">
         <div class="card-meta"><span class="cat">目標</span><span>2026.12.31</span></div>
@@ -224,7 +225,7 @@
       </div>
     </a>
 
-    <a class="card" data-cat="goal" href="goal/infogov-116/">
+    <a class="card is-hidden" data-cat="goal" href="goal/infogov-116/">
       <div class="thumb typo info"><span class="big">InfoGov</span><span class="small">116 高普考・地特 資訊處理</span></div>
       <div class="card-body">
         <div class="card-meta"><span class="cat">目標</span><span>2026.12.31</span></div>
@@ -234,7 +235,7 @@
       </div>
     </a>
 
-    <a class="card" data-cat="goal" href="goal/postsec-116/">
+    <a class="card is-hidden" data-cat="goal" href="goal/postsec-116/">
       <div class="thumb typo post"><span class="big">PostSec</span><span class="small">116 中華郵政 資訊與資安</span></div>
       <div class="card-body">
         <div class="card-meta"><span class="cat">目標</span><span>2026.12.31</span></div>
@@ -250,14 +251,14 @@
 <section id="follow">
   <div class="sec-head reveal"><span class="en">FOLLOW</span><span class="zh">追蹤我</span><span class="rule"></span></div>
   <div class="links reveal">
-    <a class="link-row" href="https://www.instagram.com/midnight_muxi/" target="_blank" rel="noopener">
+    <a class="link-row" href="https://www.instagram.com/midnight.musie/" target="_blank" rel="noopener">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.2c3.2 0 3.6 0 4.9.1 3.3.1 4.8 1.7 4.9 4.9.1 1.3.1 1.6.1 4.8s0 3.6-.1 4.8c-.1 3.2-1.7 4.8-4.9 4.9-1.3.1-1.6.1-4.9.1s-3.6 0-4.8-.1c-3.3-.1-4.8-1.7-4.9-4.9C2.2 15.6 2.2 15.2 2.2 12s0-3.6.1-4.8C2.4 4 4 2.4 7.2 2.3 8.4 2.2 8.8 2.2 12 2.2zm0 3.1a6.7 6.7 0 1 0 0 13.4 6.7 6.7 0 0 0 0-13.4zm0 11a4.4 4.4 0 1 1 0-8.7 4.4 4.4 0 0 1 0 8.7zm6.9-11.3a1.6 1.6 0 1 0 0 3.1 1.6 1.6 0 0 0 0-3.1z"/></svg>
-      <span><span class="name">Instagram</span><br><span class="handle">@midnight_muxi</span></span>
+      <span><span class="name">Instagram</span><br><span class="handle">@midnight.musie</span></span>
       <span class="arrow">→</span>
     </a>
-    <a class="link-row" href="https://www.threads.com/@midnight_muxi" target="_blank" rel="noopener">
+    <a class="link-row" href="https://www.threads.com/@midnight.musie" target="_blank" rel="noopener">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.9 19.2c-.1-.6-.2-1.6-.2-2.3l.5-2.1s-1.2.3-2.3-.7c-.9-.8-.9-2.1-.2-3.1.6-.9 1.7-1.2 2.9-.9l.7.2.4-1.6c.3-1.3 1.4-2.2 2.7-2.2 1.6 0 2.8 1.2 2.8 2.8 0 2-1.4 3.4-3.3 3.4-.9 0-1.6-.5-1.8-1.2l-.5 2c.6.5 1.4.8 2.3.8 3 0 5.3-2.3 5.3-5.5 0-2.9-2.2-5-5-5-2.4 0-4.4 1.6-5 3.9l-1.9-.5C7.3 5.6 9.5 4 12 4a8 8 0 1 1-8 8c0 .5 0 1 .1 1.5l-1.9.4A10 10 0 1 0 12 2z"/></svg>
-      <span><span class="name">Threads</span><br><span class="handle">@midnight_muxi</span></span>
+      <span><span class="name">Threads</span><br><span class="handle">@midnight.musie</span></span>
       <span class="arrow">→</span>
     </a>
     <a class="link-row" href="https://github.com/YHW4MyAgent" target="_blank" rel="noopener">
