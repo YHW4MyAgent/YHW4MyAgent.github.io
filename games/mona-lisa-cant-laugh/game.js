@@ -1,5 +1,5 @@
 "use strict";
-/* 蒙娜麗莎不能笑 — 一分鐘挑戰 v0.4.0
+/* 蒙娜麗莎不能笑 — 一分鐘挑戰 v0.5.0
    相機畫面只在本裝置運算，不上傳、不錄影、不存照片。 */
 const $ = (id) => document.getElementById(id);
 const canvas = $("stage"), ctx = canvas.getContext("2d");
@@ -47,7 +47,10 @@ const EXPRESSIONS = {
   laugh:      { label: "誇張大笑", p: { laugh: 1, grin: 1, cheek: 1, squint: 0.65 } },
   sad:        { label: "哀傷哭喪", p: { sad: 1, pout: 0.3 } },
   fear:       { label: "驚嚇", p: { fear: 1, browRaise: 1, eyeWide: 1, mouthOpen: 0.7 } },
-  steady:     { label: "穩臉收尾", p: { steady: 1, squint: 0.18 } },
+  /* Steady face (Yi-hen reference photo, final 3s): brows pressed low
+     and crushed toward centre, eyes narrowed in a hard stare, lips
+     pursed slightly asymmetric, cheeks hollowed, chin tucked. */
+  steady:     { label: "穩臉收尾", p: { steady: 1, squint: 0.16, browFurrow: 0.7, anger: 0.28, pout: 0.38, noseScrunch: 0.3 } },
   /* Lose face (Yi-hen reference: smug background fish) -- half-lowered
      lids, pupils glancing down-sideways, wide upturned smirk, slight
      head tilt. Warped from the painting only, no cartoon lips. */
@@ -114,7 +117,7 @@ if (imgReady) buildBase(); else img.addEventListener("load", buildBase);
 function buildControls(p, blink, now) {
   const c = [];
   const add = (x, y, r, dx, dy) => { if (dx || dy) c.push([x, y, r, dx, dy]); };
-  const coverBase = blink * 0.94 + p.squint * 0.42 + p.laugh * 0.48 + p.smug * 0.52;
+  const coverBase = blink * 0.94 + p.squint * 0.42 + p.laugh * 0.48 + p.smug * 0.52 + p.steady * 0.04;
   for (const [eye, brow, side] of [[LM.eyeL, LM.browL, -1], [LM.eyeR, LM.browR, 1]]) {
     // Asymmetric eyes / wink: one lid squeezes shut, the other opens wide.
     const asymCover = side < 0 ? -0.38 * p.asym : 0.82 * p.asym + 0.95 * p.kiss;
@@ -131,15 +134,15 @@ function buildControls(p, blink, now) {
     add(eye.x, eye.y + 0.024, 30, 0, -cover * 9 + wide * 5);
     // Brows: raise, one-brow, furrow (inner ends down+in), sad (inner up).
     const raise = p.browRaise * 14 + (side < 0 ? p.browOne * 18 : -p.browOne * 3);
-    add(brow.x, brow.y, 46, -side * p.browFurrow * 5, -raise + p.browFurrow * 6 + p.anger * 5 + p.smug * 5);
+    add(brow.x, brow.y, 46, -side * (p.browFurrow * 5 + p.steady * 4), -raise + p.browFurrow * 6 + p.anger * 5 + p.smug * 5 + p.steady * 4);
     const innerX = eye.x - side * -0.052; // toward nose
-    add(innerX, brow.y + 0.004, 30, -side * (p.browFurrow * 7 + p.anger * 4),
-        p.browFurrow * 14 + p.anger * 11 - p.sad * 20 - p.fear * 6);
+    add(innerX, brow.y + 0.004, 30, -side * (p.browFurrow * 7 + p.anger * 4 + p.steady * 6),
+        p.browFurrow * 14 + p.anger * 11 + p.steady * 7 - p.sad * 20 - p.fear * 6);
     add(brow.x + side * 0.055, brow.y, 30, 0, p.sad * 9 - p.browRaise * 8);
     // Cheeks rise for grin/laugh, pull in for anger/fear.
     const cheekX = side < 0 ? 0.365 : 0.640;
-    add(cheekX, 0.522, 78, side * p.cheek * 4 + side * p.mosaic * 9 - side * (p.anger * 9 + p.fear * 5 + p.sour * 13),
-        -13 * p.cheek - 6 * p.laugh + 5 * p.anger);
+    add(cheekX, 0.522, 78, side * p.cheek * 4 + side * p.mosaic * 9 - side * (p.anger * 9 + p.fear * 5 + p.sour * 13 + p.steady * 11),
+        -13 * p.cheek - 6 * p.laugh + 5 * p.anger + 7 * p.steady);
   }
   // Nose scrunch: bridge compresses, nostrils flare.
   add(LM.nose.x, 0.478, 42, 0, -9 * p.noseScrunch - 5 * p.anger);
@@ -148,20 +151,20 @@ function buildControls(p, blink, now) {
   add(LM.nose.x, LM.nose.y, 34, 0, -6 * p.noseScrunch);
   // Forehead / chin pull toward centre when the whole face scrunches.
   add(0.5, 0.30, 110, 0, 7 * p.anger + 9 * p.sour);
-  add(0.5, 0.72, 90, 0, -7 * p.anger + 5 * p.sad - 10 * p.sour - 9 * p.mosaic);
+  add(0.5, 0.72, 90, 0, -7 * p.anger + 5 * p.sad - 10 * p.sour - 9 * p.mosaic - 8 * p.steady);
   // Mouth. open drives the jaw; corners carry grin/laugh/sad/anger/pout.
   const open = Math.max(p.mouthOpen, p.laugh * 0.38);
     for (const [corner, side] of [[LM.mouthL, -1], [LM.mouthR, 1]]) {
     add(corner.x, corner.y, 44,
         side * (p.grin * 11 + p.laugh * 15 + p.smug * 18 + p.fear * 7) - side * (p.pout * 27 + p.sad * 4 + p.sour * 8) + p.mosaic * 9,
-        -(p.grin * 11 + p.laugh * 19 + p.smug * 23) + p.sad * 23 + p.anger * 13 + p.pout * 4);
+        -(p.grin * 11 + p.laugh * 19 + p.smug * 23) + p.sad * 23 + p.anger * 13 + p.pout * 4 + p.steady * (side < 0 ? 7 : 2));
     // Skin beside the mouth follows the corners (no isolated lip blob).
     add(corner.x + side * 0.055, corner.y - 0.012, 52,
         side * (p.grin * 6 + p.laugh * 8 + p.smug * 9) - side * p.pout * 13,
         -(p.grin * 6 + p.laugh * 10 + p.smug * 11) + p.sad * 8);
   }
-  add(LM.mouth.x, 0.600, 40, p.mosaic * 11, -9 * p.pout - 4 * open + 5 * p.suppress + 4 * p.anger);
-  add(LM.mouth.x, 0.640, 42, p.mosaic * 11, 12 * p.pout + 27 * open - 5 * p.suppress + 9 * p.sad + 5 * p.smug - 6 * p.mosaic);
+  add(LM.mouth.x, 0.600, 40, p.mosaic * 11 + p.steady * 6, -9 * p.pout - 4 * open + 5 * p.suppress + 4 * p.anger);
+  add(LM.mouth.x, 0.640, 42, p.mosaic * 11 + p.steady * 6, 12 * p.pout + 27 * open - 5 * p.suppress + 9 * p.sad + 5 * p.smug - 6 * p.mosaic);
   add(LM.mouth.x, 0.700, 70, 0, 36 * open - 4 * p.anger);
   add(0.420, 0.680, 56, 0, 19 * open);
   add(0.580, 0.680, 56, 0, 19 * open);
@@ -279,104 +282,162 @@ function render(now) {
 }
 
 
-/* ---------- classical medley, procedurally synthesised ----------
-   Public-domain melodies only (Pachelbel Canon, Beethoven Für Elise /
-   Fate, Vivaldi Spring, Rossini William Tell finale), played by Web
-   Audio oscillators -- no audio files. Tempo and intensity follow the
-   60s choreography: calm -> quickening -> gallop -> sudden quiet for
-   the steady-face finale. */
+/* ---------- Für Elise, one piano piece for the whole minute ----------
+   Yi-hen: a single piece from start to finish, piano voice, only the
+   tempo/intensity follows the choreography. Beethoven's Für Elise
+   (public domain) fits Mona Lisa -- elegant, instantly recognisable,
+   and its repeating motif takes acceleration well. Synthesised piano:
+   harmonic stack with exponential decay, velocity-shaped lowpass and a
+   generated-impulse reverb for pedal feel. No audio files, no on/off
+   switch: pressing start (or entering the showcase) is the user
+   gesture that unlocks AudioContext, and playback auto-starts with
+   the game. If the browser still blocks it, the first touch retries. */
 const Music = (() => {
-  let ctx = null, master = null, nodes = [], playing = false, enabled = true;
+  let ctx = null, master = null, wet = null, nodes = [], playing = false;
+  let pendingStart = false, fallbackArmed = false;
   const mf = m => 440 * Math.pow(2, (m - 69) / 12);
   function ensure() {
     if (!ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return false;
       ctx = new AC();
-      master = ctx.createGain(); master.gain.value = 0.42;
+      master = ctx.createGain(); master.gain.value = 0.5;
       const comp = ctx.createDynamicsCompressor();
       master.connect(comp); comp.connect(ctx.destination);
+      // Pedal reverb: short generated stereo impulse.
+      const conv = ctx.createConvolver();
+      const len = Math.floor(ctx.sampleRate * 1.8);
+      const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = buf.getChannelData(ch);
+        for (let i = 0; i < len; i++)
+          d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
+      }
+      conv.buffer = buf;
+      wet = ctx.createGain(); wet.gain.value = 0.22;
+      wet.connect(conv); conv.connect(master);
     }
-    if (ctx.state === "suspended") ctx.resume();
+    if (ctx.state === "suspended") {
+      const p = ctx.resume();
+      if (p && p.catch) p.catch(() => {});
+    }
     return true;
   }
-  function note(midi, t, dur, vol, type) {
-    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator();
-    const g = ctx.createGain(), f = ctx.createBiquadFilter();
-    o1.type = type || "triangle"; o2.type = "sine";
-    o1.frequency.value = mf(midi); o2.frequency.value = mf(midi) * 2;
-    f.type = "lowpass"; f.frequency.value = 2400;
-    const g2 = ctx.createGain(); g2.gain.value = 0.25;
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(vol, t + 0.03);
-    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    o1.connect(f); o2.connect(g2); g2.connect(f); f.connect(g); g.connect(master);
-    o1.start(t); o2.start(t); o1.stop(t + dur + 0.05); o2.stop(t + dur + 0.05);
-    nodes.push(o1, o2);
+  function armFallback() {
+    if (fallbackArmed) return;
+    fallbackArmed = true;
+    const retry = () => {
+      fallbackArmed = false;
+      ensure();
+      if (pendingStart && ctx && ctx.state === "running") start();
+      else if (pendingStart) armFallback();
+    };
+    window.addEventListener("pointerdown", retry, { once: true });
+    window.addEventListener("touchend", retry, { once: true });
   }
-  function seq(notes, t0, step, vol, type) {
-    notes.forEach((n, i) => { if (n) note(n, t0 + i * step, step * 1.9, vol, type); });
-    return t0 + notes.length * step;
+  /* One piano note: harmonics decaying at different rates, brighter
+     when struck harder. */
+  function note(midi, t, dur, vel) {
+    const f0 = mf(midi);
+    const g = ctx.createGain();
+    const filt = ctx.createBiquadFilter();
+    filt.type = "lowpass";
+    filt.frequency.value = 900 + vel * 5200;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vel, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0008, vel * 0.28), t + 0.28);
+    g.gain.exponentialRampToValueAtTime(0.0008, t + Math.max(dur, 0.9));
+    filt.connect(g); g.connect(master); g.connect(wet);
+    [[1, 1], [2, 0.42], [3, 0.16], [4, 0.06]].forEach(([mult, amp]) => {
+      const o = ctx.createOscillator(), og = ctx.createGain();
+      o.type = "sine"; o.frequency.value = f0 * mult;
+      og.gain.value = amp;
+      o.connect(og); og.connect(filt);
+      o.start(t); o.stop(t + Math.max(dur, 0.9) + 0.1);
+      nodes.push(o);
+    });
+  }
+  /* Für Elise opening, [midi, length in eighth-note units]. The motif
+     repeats for the whole minute; only step duration, velocity and
+     density change with the choreography phase. */
+  const THEME = [
+    [76,.5],[75,.5],[76,.5],[75,.5],[76,.5],[71,.5],[74,.5],[72,.5],
+    [69,1],[0,.5],[60,.5],[64,.5],[69,.5],
+    [71,1],[0,.5],[64,.5],[68,.5],[71,.5],
+    [72,1],[0,.5],[64,.5],[76,.5],[75,.5],
+    [76,.5],[75,.5],[76,.5],[71,.5],[74,.5],[72,.5],
+    [69,1],[0,.5],[60,.5],[64,.5],[69,.5],
+    [71,1],[0,.5],[64,.5],[72,.5],[71,.5],[69,1.5]
+  ];
+  const BASS = [45, 52, 57, 52, 44, 52, 56, 52]; // Am / E arpeggio roots
+  /* Tempo map against game elapsed seconds: [until, eighthSec, vel, dense] */
+  const TEMPO = [
+    [3, 0.34, 0.16, 0],    // calm opening
+    [23, 0.27, 0.20, 0],   // basic emotions, easing faster (per-repeat below)
+    [39, 0.20, 0.24, 1],   // advanced faces
+    [57, 0.155, 0.28, 2]   // fast, high, octave-doubled
+  ];
+  function tempoAt(sec) {
+    for (const row of TEMPO) if (sec < row[0]) return row;
+    return TEMPO[TEMPO.length - 1];
   }
   function stop() {
     nodes.forEach(n => { try { n.stop(); } catch (e) {} });
-    nodes = []; playing = false;
+    nodes = []; playing = false; pendingStart = false;
   }
-  /* Score laid out against game elapsed seconds. */
   function start() {
-    if (!enabled || !ensure()) return;
+    if (!ensure()) return;
+    if (ctx.state !== "running") { pendingStart = true; armFallback(); return; }
     stop(); playing = true;
     const T = ctx.currentTime + 0.08;
-    // 0-3s Canon: calm arpeggiated chords (D A B F# | G D G A)
-    const canon = [[50,57,62,66],[45,52,57,61],[47,54,59,62],[42,49,54,58],
-                   [43,50,55,59],[50,57,62,66],[43,50,55,59],[45,52,57,61]];
-    canon.slice(0, 4).forEach((ch, i) => seq(ch, T + i * 0.75, 0.19, 0.16));
-    // 3-23s Für Elise motif, eighth notes quickening 0.27 -> 0.21
-    const elise = [76,75,76,75,76,71,74,72, 69,0,60,64,69, 71,0,64,68,71, 72,0,64,76,75,76,75,76,71,74,72];
-    let t = T + 3;
-    for (let r = 0; r < 3 && t < T + 22.5; r++) {
-      const step = 0.27 - r * 0.03;
-      t = seq(elise, t, step, 0.20);
-      seq([45,52,57], t - elise.length * step, step * 4, 0.10, "sine");
+    let t = 0, bassIdx = 0; // seconds into the game timeline
+    while (t < 57) {
+      for (const [midi, units] of THEME) {
+        if (t >= 57) break;
+        const [, step, vel, dense] = tempoAt(t);
+        // Gentle accelerando inside the basic phase.
+        const ease = t >= 3 && t < 23 ? 1 - (t - 3) / 20 * 0.18 : 1;
+        const dur = units * step * ease;
+        if (midi) {
+          note(midi, T + t, dur * 2.2, vel);
+          if (dense >= 2) note(midi + 12, T + t, dur * 1.6, vel * 0.45);
+          if (dense >= 1 && units >= 1) note(midi - 12, T + t, dur * 2.4, vel * 0.5);
+        }
+        t += dur;
+      }
+      // Left-hand arpeggio under each theme repeat (denser later).
+      const [, step, vel, dense] = tempoAt(Math.min(t, 56.9));
+      const span = THEME.reduce((s, n) => s + n[1], 0) * step;
+      const bassStep = dense >= 1 ? step * 1.5 : step * 3;
+      for (let bt = t - span; bt < t && bt < 57; bt += bassStep) {
+        if (bt >= 0) note(BASS[bassIdx++ % BASS.length], T + bt, bassStep * 2.6, vel * 0.55);
+      }
     }
-    // 23-39s Spring riff + Fate knocks, eighth = 0.17
-    t = T + 23;
-    const spring = [76,71,76,80,83,80,76,0, 78,74,78,81,78,74,71,0];
-    const fate = [67,67,67,63, 0,0,0,0, 65,65,65,62, 0,0,0,0];
-    for (let r = 0; r < 3; r++) { t = seq(spring, t, 0.17, 0.19); t = seq(fate, t, 0.17, 0.24, "sawtooth"); }
-    // 39-55s William Tell gallop, eighth = 0.125, accented
-    t = T + 39;
-    const tell = [76,76,76,76,79,76,72,76, 74,74,74,74,78,74,71,74,
-                  72,72,72,72,76,72,69,72, 71,71,76,76,79,83,79,76];
-    while (t < T + 54.6) { t = seq(tell, t, 0.125, 0.20); seq([52,52,59,52], t - tell.length * 0.125, 0.5, 0.11, "sine"); }
-    // 55-60s steady face: one soft Canon chord, then silence (the joke)
-    [50,57,62,66,69].forEach((n, i) => note(n, T + 55 + i * 0.12, 2.6, 0.13));
+    /* 57-60s steady face: motif slows to a halt on a held suspense
+       note, then silence -- the contrast is the joke. */
+    note(76, T + 57.0, 1.2, 0.20);
+    note(75, T + 57.55, 1.2, 0.18);
+    note(76, T + 58.15, 2.4, 0.22);
+    note(45, T + 58.15, 2.6, 0.14);
   }
   function sting(kind) {
-    if (!enabled || !ensure()) return;
+    if (!ensure()) return;
+    if (ctx.state !== "running") { armFallback(); return; }
     stop();
     const T = ctx.currentTime + 0.05;
-    if (kind === "lose") { // comic descending slide + smug final pluck
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.type = "sine";
-      o.frequency.setValueAtTime(880, T);
-      o.frequency.exponentialRampToValueAtTime(220, T + 0.9);
-      g.gain.setValueAtTime(0.16, T);
-      g.gain.exponentialRampToValueAtTime(0.001, T + 0.95);
-      o.connect(g); g.connect(master); o.start(T); o.stop(T + 1);
-      note(57, T + 1.05, 0.7, 0.18); note(64, T + 1.05, 0.7, 0.12);
-    } else { // win: small bright arpeggio, no fanfare cheese
-      seq([72,76,79,84,79,84], T, 0.16, 0.20);
-      note(48, T, 1.4, 0.12, "sine"); note(60, T, 1.4, 0.10, "sine");
+    if (kind === "lose") { // motif droops down, smug final pluck
+      [[76,0],[75,.22],[71,.44],[69,.78]].forEach(([m, dt]) => note(m, T + dt, 0.9, 0.20));
+      note(57, T + 1.25, 1.2, 0.18); note(64, T + 1.25, 1.2, 0.12);
+    } else { // win: motif resolves brightly upward
+      [[69,0],[71,.16],[72,.32],[76,.48],[81,.72]].forEach(([m, dt]) => note(m, T + dt, 1.1, 0.20));
+      note(45, T, 1.6, 0.13); note(57, T + 0.72, 1.4, 0.12);
     }
   }
   return {
     unlock: ensure, start, stop, sting,
     get playing() { return playing; },
-    get enabled() { return enabled; },
-    setEnabled(v) { enabled = v; if (!v) stop(); },
     suspend() { if (ctx && playing) ctx.suspend(); },
-    resume() { if (ctx && playing && enabled) ctx.resume(); }
+    resume() { if (ctx && playing) ctx.resume(); }
   };
 })();
 
@@ -536,17 +597,7 @@ function startShow() {
   statusEl.textContent = "表情秀模式：一分鐘編排循環，移動滑鼠或手指她的眼睛會跟著你。";
 }
 $("startBtn").addEventListener("click", () => { Music.unlock(); startCamera(); });
-$("muteBtn").addEventListener("click", () => {
-  if (state.mode === "show" && !Music.playing && Music.enabled) {
-    Music.unlock(); Music.start();
-    $("muteBtn").textContent = "音樂：開";
-  } else {
-    Music.setEnabled(!Music.enabled);
-    $("muteBtn").textContent = Music.enabled ? "音樂：開" : "音樂：關";
-    if (Music.enabled && state.phase === "playing") Music.start();
-  }
-});
-$("showBtn").addEventListener("click", startShow);
+$("showBtn").addEventListener("click", () => { Music.unlock(); startShow(); Music.start(); });
 window.addEventListener("pointermove", (e) => {
   if (state.mode === "camera") return;
   state.gazeTX = (e.clientX / window.innerWidth - 0.5) * 2;
