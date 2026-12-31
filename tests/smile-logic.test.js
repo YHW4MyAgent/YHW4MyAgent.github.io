@@ -15,6 +15,29 @@ assert.ok(S.rawSmile(talking) < 0.2, "talking not counted as laugh");
 const base = S.rawSmile({ mouthSmileLeft: 0.3, mouthSmileRight: 0.3 });
 assert.strictEqual(S.calibratedScore({ mouthSmileLeft: 0.3, mouthSmileRight: 0.3 }, base), 0);
 assert.ok(S.calibratedScore(smile, base) > 0.6, "smile above baseline scores");
+// v1.0.1 sensitivity: a slight smile must cross the judge threshold,
+// while neutral and talking faces stay below it.
+const neutralBaseline = S.baselineFromSamples([
+  S.rawSmile(neutral), S.rawSmile(neutral), S.rawSmile(neutral),
+  S.rawSmile({ mouthSmileLeft: 0.35, mouthSmileRight: 0.35 }),
+  S.rawSmile({ mouthSmileLeft: 0.4, mouthSmileRight: 0.4 })
+]);
+assert.ok(neutralBaseline <= S.BASELINE_CAP, "baseline cap is conservative");
+assert.strictEqual(S.baselineFromSamples([0.8, 0.9, 1]), S.BASELINE_CAP);
+const microSmile = { mouthSmileLeft: 0.2, mouthSmileRight: 0.2, cheekSquintLeft: 0.03, cheekSquintRight: 0.03, jawOpen: 0 };
+const animatedTalking = { mouthSmileLeft: 0.2, mouthSmileRight: 0.2, cheekSquintLeft: 0, cheekSquintRight: 0, jawOpen: 0.6 };
+const oneSidedSmirk = { mouthSmileLeft: 0.4, mouthSmileRight: 0.1, cheekSquintLeft: 0.03, cheekSquintRight: 0.03, jawOpen: 0 };
+assert.ok(S.calibratedScore(neutral, neutralBaseline) <= S.THRESHOLD, "neutral below threshold");
+assert.ok(S.calibratedScore(talking, neutralBaseline) <= S.THRESHOLD, "talking below threshold");
+assert.ok(S.calibratedScore(animatedTalking, neutralBaseline) <= S.THRESHOLD, "animated talking below threshold");
+assert.ok(S.calibratedScore(microSmile, neutralBaseline) > S.THRESHOLD, "micro-smile crosses threshold");
+assert.ok(S.calibratedScore(oneSidedSmirk, neutralBaseline) > S.THRESHOLD, "one-sided smirk crosses threshold");
+// With the game's 0.80 rise smoothing, that micro-smile crosses within
+// two ~18fps detection frames, leaving the 0.3s judge to confirm it.
+let smoothedMicro = 0;
+smoothedMicro = S.smooth(smoothedMicro, S.calibratedScore(microSmile, neutralBaseline), 0.8);
+smoothedMicro = S.smooth(smoothedMicro, S.calibratedScore(microSmile, neutralBaseline), 0.8);
+assert.ok(smoothedMicro > S.THRESHOLD, "micro-smile smoothing crosses in two frames");
 // MediaPipe category array input works too.
 const cats = Object.entries(smile).map(([categoryName, score]) => ({ categoryName, score }));
 assert.ok(Math.abs(S.rawSmile(cats) - S.rawSmile(smile)) < 1e-9);

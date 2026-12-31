@@ -18,21 +18,33 @@
   // Raw smile intensity 0..1 before personal calibration.
   function rawSmile(input) {
     var b = toMap(input);
-    var smile = (clamp01(b.mouthSmileLeft) + clamp01(b.mouthSmileRight)) / 2;
+    var smileLeft = clamp01(b.mouthSmileLeft);
+    var smileRight = clamp01(b.mouthSmileRight);
+    // Blend the average with the stronger corner so a one-sided smirk is
+    // not diluted by the still side of the mouth.
+    var smile = (smileLeft + smileRight) / 2 * 0.75 +
+      Math.max(smileLeft, smileRight) * 0.25;
     var cheek = (clamp01(b.cheekSquintLeft) + clamp01(b.cheekSquintRight)) / 2;
     var jaw = clamp01(b.jawOpen);
     var dimple = (clamp01(b.mouthDimpleLeft) + clamp01(b.mouthDimpleRight)) / 2;
-    // Mouth corners dominate; cheek squint confirms a real laugh, jaw only
-    // counts when the mouth is already smiling (talking should not punish).
-    return clamp01(smile * 0.72 + cheek * 0.2 + dimple * 0.08 + jaw * smile * 0.25);
+    // v1.0.1 sensitivity: mouth corners now dominate (0.88). Jaw opening
+    // only helps once the corners are already strongly raised; below that
+    // it is treated as speech and slightly discounted, so talking does
+    // not look like a suppressed smile.
+    return clamp01(smile * 0.88 + cheek * 0.08 + dimple * 0.04 +
+      jaw * smile * 0.08 - jaw * 0.05);
   }
 
-  // Subtract the player's neutral baseline, rescale the remaining range.
+  // Subtract the player's neutral baseline. A fixed 0.55-wide scoring
+  // range amplifies the small raw-score movement of a slight smile;
+  // the old (1 - baseline) range required roughly 0.70 mouthSmile for a
+  // typical player, which read as "only a wide grin counts".
+  var CALIBRATION_RANGE = 0.55;
   function calibratedScore(input, baseline) {
     var base = clamp01(baseline);
     var raw = rawSmile(input);
     if (raw <= base) return 0;
-    return clamp01((raw - base) / Math.max(0.25, 1 - base));
+    return clamp01((raw - base) / CALIBRATION_RANGE);
   }
 
   function smooth(prev, next, alpha) {
@@ -42,7 +54,7 @@
 
   // Health drain per second: forgiving below threshold, faster the harder
   // the player laughs. Returns HP/sec to subtract.
-  var THRESHOLD = 0.45;
+  var THRESHOLD = 0.22;
   function drainPerSecond(score) {
     var s = clamp01(score);
     if (s <= THRESHOLD) return 0;
@@ -54,6 +66,21 @@
     var sorted = values.slice().sort(function (a, b) { return a - b; });
     var mid = Math.floor(sorted.length / 2);
     return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  }
+
+  // Calibration baseline: use the 35th percentile rather than the median
+  // so a few smiling/noisy calibration frames cannot raise the bar, and
+  // cap it at 0.18 (was 0.35) so an accidentally smiling calibration
+  // cannot hide later slight smiles.
+  var BASELINE_CAP = 0.18;
+  function baselineFromSamples(values) {
+    if (!values.length) return 0;
+    var sorted = values.slice().sort(function (a, b) { return a - b; });
+    var pos = (sorted.length - 1) * 0.35;
+    var lo = Math.floor(pos), hi = Math.ceil(pos);
+    var value = lo === hi ? sorted[lo] :
+      sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+    return Math.min(BASELINE_CAP, clamp01(value));
   }
 
   // One-minute choreography (v0.5.0): dead-serious stare, basic
@@ -157,6 +184,9 @@
     smooth: smooth,
     drainPerSecond: drainPerSecond,
     median: median,
+    baselineFromSamples: baselineFromSamples,
+    BASELINE_CAP: BASELINE_CAP,
+    CALIBRATION_RANGE: CALIBRATION_RANGE,
     THRESHOLD: THRESHOLD
   };
 });

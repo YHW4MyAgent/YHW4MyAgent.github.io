@@ -755,7 +755,7 @@ function tick(now) {
     const left = Math.max(0, (state.calibEnds - now) / 1000);
     statusEl.textContent = GameI18n.fmt(T.calibrating, left.toFixed(1));
     if (now >= state.calibEnds) {
-      state.baseline = Math.min(0.35, SmileLogic.median(state.calibSamples));
+      state.baseline = SmileLogic.baselineFromSamples(state.calibSamples);
       state.phase = "playing"; state.startedAt = now; state.elapsed = 0;
       state.judge = SmileLogic.createJudge(); state.expr = "";
       state.faceSeenAt = now;
@@ -836,7 +836,9 @@ function onDetection(result, now) {
     ? result.faceBlendshapes[0].categories : [];
   if (state.phase === "calibrating") state.calibSamples.push(SmileLogic.rawSmile(cats));
   const score = SmileLogic.calibratedScore(cats, state.baseline);
-  state.smile = SmileLogic.smooth(state.smile, score, score > state.smile ? 0.55 : 0.25);
+  // Faster rise (0.80) so a slight smile crosses within about two
+  // detection frames; the 0.3s judge still filters one-frame spikes.
+  state.smile = SmileLogic.smooth(state.smile, score, score > state.smile ? 0.8 : 0.3);
 }
 function detectLoop(now) {
   if (state.mode !== "camera" || !state.landmarker) return;
