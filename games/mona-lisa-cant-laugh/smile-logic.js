@@ -64,17 +64,72 @@
   var BASIC = ["laugh", "angry", "sad", "fear", "angry", "laugh", "fear", "sad"];
   var ADVANCED_SLOW = ["squint", "asym", "eyeroll", "kiss", "sour", "mosaic", "pout", "suppressed"];
   var ADVANCED_FAST = ["zoom", "scrunch", "asym", "mosaic", "kiss", "eyeroll", "squint", "sour", "zoom", "mosaic"];
+  /* v0.10.0 super close-ups: brief face-filling punches aligned with
+     exaggerated expression switches in the advanced/fast sections.
+     Six per minute, 1.1-1.3s each, smooth in/out so it feels like she
+     suddenly leans right into the frame and then pulls back. */
+  /* Each close-up also carries a photo-app filter warp (Yi-hen:
+     "近距離也可以像拍照軟體誇張的表情濾鏡那樣"), rotating so no
+     two punches look alike. Still only the painting, warped. */
+  var CLOSEUPS = [
+    { start: 27.0, dur: 1.1, filter: "eyes", accessory: "heart" },   // eyeroll + heart shades
+    { start: 31.0, dur: 1.2, filter: "squeeze", accessory: "makeup" }, // sour + heavy makeup
+    { start: 39.0, dur: 1.3, filter: "stretch", accessory: "sleepmask" }, // zoom + sleep mask on forehead
+    { start: 43.8, dur: 1.2, filter: "mouth", accessory: "rednose" },  // mosaic + clown nose
+    { start: 50.2, dur: 1.1, filter: "nose", accessory: "round" },     // sour + big round glasses
+    { start: 53.4, dur: 1.3, filter: "squash", accessory: "spiral" }  // mosaic + spiral glasses
+  ];
+  function smoothstep(v) {
+    var x = clamp01(v);
+    return x * x * (3 - 2 * x);
+  }
+  function closeupAt(t) {
+    var s = Math.max(0, Number(t) || 0);
+    for (var i = 0; i < CLOSEUPS.length; i++) {
+      var c = CLOSEUPS[i];
+      if (s >= c.start && s <= c.start + c.dur) {
+        var local = s - c.start;
+        var attack = smoothstep(local / 0.18);
+        var release = smoothstep((c.dur - local) / 0.28);
+        return Math.min(attack, release);
+      }
+    }
+    return 0;
+  }
+  function closeupAccessoryAt(t) {
+    var s = Math.max(0, Number(t) || 0);
+    for (var i = 0; i < CLOSEUPS.length; i++) {
+      var c = CLOSEUPS[i];
+      if (s >= c.start && s <= c.start + c.dur) return c.accessory;
+    }
+    return null;
+  }
+  function closeupFilterAt(t) {
+    var s = Math.max(0, Number(t) || 0);
+    for (var i = 0; i < CLOSEUPS.length; i++) {
+      var c = CLOSEUPS[i];
+      if (s >= c.start && s <= c.start + c.dur) return c.filter;
+    }
+    return null;
+  }
   function timelineAt(t) {
     var s = Math.max(0, Number(t) || 0);
-    if (s < 3) return { expr: "serious", phase: "intro" };
-    if (s < 23) return { expr: BASIC[Math.floor((s - 3) / 2.5) % BASIC.length], phase: "basic" };
-    if (s < 39) return { expr: ADVANCED_SLOW[Math.floor((s - 23) / 2) % ADVANCED_SLOW.length], phase: "advanced" };
-    if (s < 57) return { expr: ADVANCED_FAST[Math.floor((s - 39) / 1.6) % ADVANCED_FAST.length], phase: "advanced" };
-    return { expr: "steady", phase: "finale" };
+    var closeup = closeupAt(s);
+    var filter = closeupFilterAt(s);
+    var accessory = closeupAccessoryAt(s);
+    if (s < 3) return { expr: "serious", phase: "intro", closeup: closeup, filter: filter, accessory: accessory };
+    if (s < 23) return { expr: BASIC[Math.floor((s - 3) / 2.5) % BASIC.length], phase: "basic", closeup: closeup, filter: filter, accessory: accessory };
+    if (s < 39) return { expr: ADVANCED_SLOW[Math.floor((s - 23) / 2) % ADVANCED_SLOW.length], phase: "advanced", closeup: closeup, filter: filter, accessory: accessory };
+    if (s < 57) return { expr: ADVANCED_FAST[Math.floor((s - 39) / 1.6) % ADVANCED_FAST.length], phase: "advanced", closeup: closeup, filter: filter, accessory: accessory };
+    return { expr: "steady", phase: "finale", closeup: closeup, filter: filter, accessory: accessory };
   }
 
   return {
     GAME_SECONDS: GAME_SECONDS,
+    CLOSEUPS: CLOSEUPS,
+    closeupAt: closeupAt,
+    closeupFilterAt: closeupFilterAt,
+    closeupAccessoryAt: closeupAccessoryAt,
     timelineAt: timelineAt,
     clamp01: clamp01,
     rawSmile: rawSmile,
