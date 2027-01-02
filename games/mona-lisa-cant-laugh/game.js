@@ -583,47 +583,18 @@ function render(now) {
 }
 
 
-/* ---------- eight-beat referee whistle (v1.1.0) ----------
-   Yi-hen: drop the recorder Für Elise; whistle eight-beat rhythm
-   with expression accents on the beats, light at first and blown
-   harder and harder until it cracks. Scheduling logic is pure
-   and unit-tested in music-logic.js; timbre (pea trill, dual
-   chamber, breath noise) lives in whistle-voice.js.
-   Accent cracks still get 沐禧's exasperated 「蛤？！」 after the
-   squeak ends (v0.13.2 rule). No on/off switch: start is the
-   user gesture that unlocks AudioContext. */
+/* ---------- eight-beat referee whistle (v1.1.1) ----------
+   Yi-hen: real short referee-whistle recording (CC0, Versilian
+   Studios via DailySounds), eight beats per 2s as metronome,
+   expression accents every 4s/2s/1s on downbeats, light blows
+   getting heavier until they crack. The 「蛤」 voice is removed.
+   Scheduling is pure/unit-tested in music-logic.js; sample
+   playback + crack processing lives in whistle-voice.js.
+   No on/off switch: start unlocks AudioContext. */
 const Music = (() => {
   let ctx = null, master = null, nodes = [], playing = false;
   let pendingStart = false, fallbackArmed = false;
   let plan = null, planIdx = 0, baseT = 0;
-  /* 沐禧「蛤？！」 sample (assets/ha-voice.js, base64). Decoded
-     once when the context is created; v0.13.2 the shout reacts
-     after the accent squeak ends (ev.haT), at full volume. */
-  let haBuffer = null, haDecoding = false;
-  function decodeHa() {
-    if (!ctx || haBuffer || haDecoding || !window.HA_VOICE_DATA) return;
-    haDecoding = true;
-    try {
-      const b64 = window.HA_VOICE_DATA.split(",")[1];
-      const bin = atob(b64);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      const p = ctx.decodeAudioData(bytes.buffer);
-      if (p && p.then) p.then(buf => { haBuffer = buf; haDecoding = false; },
-        () => { haDecoding = false; });
-    } catch (e) { haDecoding = false; }
-  }
-  function playHa(ev, T) {
-    if (!ctx || !haBuffer) return;
-    const src = ctx.createBufferSource();
-    src.buffer = haBuffer;
-    src.playbackRate.value = ev.haRate || 1;
-    const g = ctx.createGain();
-    g.gain.value = Math.min(1.3, ev.haVel || 1.1);
-    src.connect(g); g.connect(master);
-    src.start(T + (ev.haT != null ? ev.haT : ev.t));
-    nodes.push(src);
-  }
   function ensure() {
     if (!ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -634,7 +605,7 @@ const Music = (() => {
       comp.threshold.value = -18; comp.ratio.value = 8;
       comp.attack.value = 0.003; comp.release.value = 0.18;
       master.connect(comp); comp.connect(ctx.destination);
-      decodeHa();
+      WhistleVoice.decode(ctx);
     }
     if (ctx.state === "suspended") {
       const p = ctx.resume();
@@ -655,7 +626,6 @@ const Music = (() => {
     window.addEventListener("touchend", retry, { once: true });
   }
   function note(ev, T) {
-    if (ev.ha) playHa(ev, T); // crack first, 蛤 reacts after it ends
     nodes.push(...WhistleVoice.renderNote(ctx, master, ev, T, Math.random));
   }
   function stop() {

@@ -83,20 +83,20 @@
     return Math.min(BASELINE_CAP, clamp01(value));
   }
 
-  /* v1.1.0 random choreography on an eight-beat whistle grid
-     (Yi-hen: expression accents random each run, aligned to the
-     whistle beats; basic joy/anger/sorrow/fear first, advanced
-     faces after). One beat = 0.75s, eight beats = 6s cycle,
-     80 beats = the minute. Structure is fixed, order is not:
-       beats  0- 3 (0-3s)   serious stare, gaze follows
-       beats  4-31 (3-24s)  basic emotions, switch every 4 beats
-       beats 32-55 (24-42s) advanced, switch every 2 beats
-       beats 56-75 (42-57s) advanced fast, 1-2 beat switches
-       beats 76-79 (57-60s) steady face finale
+  /* v1.1.1 random choreography on an eight-beat whistle grid
+     (Yi-hen: the reference video runs eight beats in ~2s, but
+     expression accents every 3-4s read more naturally). The
+     whistle is the metronome (1 beat = 0.25s, 8 beats = 2s
+     cycle); expression switches land on cycle downbeats:
+       0-4s    serious stare, gaze follows
+       4-28s   basic emotions, switch every 4s (2 cycles)
+       28-44s  advanced faces, switch every 2s (1 cycle)
+       44-57s  advanced accelerated, switch every 1s (half cycle)
+       57-60s  steady face finale
      Six super close-ups land on random advanced slots with shuffled
      filter/accessory pairs. rng injectable for seeded tests. */
   var GAME_SECONDS = 60;
-  var BEAT = 0.75, BEATS_PER_CYCLE = 8;
+  var BEAT = 0.25, BEATS_PER_CYCLE = 8;
   var BASIC_POOL = ["laugh", "angry", "sad", "fear"];
   var ADVANCED_POOL = ["squint", "asym", "eyeroll", "kiss", "sour",
     "mosaic", "pout", "suppressed", "zoom", "scrunch"];
@@ -125,27 +125,19 @@
   }
   function createChoreography(rng) {
     rng = rng || Math.random;
-    var slots = [{ start: 0, end: 3, expr: "serious", phase: "intro" }];
-    var basics = drawSequence(rng, BASIC_POOL, 7, "serious");
+    var slots = [{ start: 0, end: 4, expr: "serious", phase: "intro" }];
+    var basics = drawSequence(rng, BASIC_POOL, 6, "serious");
     basics.forEach(function (expr, i) {
-      slots.push({ start: 3 + i * 3, end: 6 + i * 3, expr: expr, phase: "basic" });
+      slots.push({ start: 4 + i * 4, end: 8 + i * 4, expr: expr, phase: "basic" });
     });
-    var adv = drawSequence(rng, ADVANCED_POOL, 12, basics[basics.length - 1]);
+    var adv = drawSequence(rng, ADVANCED_POOL, 8, basics[basics.length - 1]);
     adv.forEach(function (expr, i) {
-      slots.push({ start: 24 + i * 1.5, end: 25.5 + i * 1.5, expr: expr, phase: "advanced" });
+      slots.push({ start: 28 + i * 2, end: 30 + i * 2, expr: expr, phase: "advanced" });
     });
-    // Fast section: random 1/2-beat slots summing to 20 beats.
-    var fastDurs = [], remaining = 20;
-    while (remaining > 0) {
-      var d = remaining === 1 ? 1 : (rng() < 0.45 ? 1 : 2);
-      if (remaining - d === 1 && rng() < 0.5) d = 1;
-      fastDurs.push(d); remaining -= d;
-    }
-    var fast = drawSequence(rng, ADVANCED_POOL, fastDurs.length, adv[adv.length - 1]);
-    var beat = 56;
-    fastDurs.forEach(function (d, i) {
-      slots.push({ start: beat * BEAT, end: (beat + d) * BEAT, expr: fast[i], phase: "advanced" });
-      beat += d;
+    // Accelerated section: 13 one-second slots (half-cycle accents).
+    var fast = drawSequence(rng, ADVANCED_POOL, 13, adv[adv.length - 1]);
+    fast.forEach(function (expr, i) {
+      slots.push({ start: 44 + i, end: 45 + i, expr: expr, phase: "advanced" });
     });
     slots.push({ start: 57, end: 60, expr: "steady", phase: "finale" });
     // Six close-ups on random advanced slots (spaced >=3s apart),
