@@ -583,13 +583,14 @@ function render(now) {
 }
 
 
-/* ---------- eight-beat referee whistle (v1.1.1) ----------
-   Yi-hen: real short referee-whistle recording (CC0, Versilian
-   Studios via DailySounds), eight beats per 2s as metronome,
-   expression accents every 4s/2s/1s on downbeats, light blows
-   getting heavier until they crack. The 「蛤」 voice is removed.
-   Scheduling is pure/unit-tested in music-logic.js; sample
-   playback + crack processing lives in whistle-voice.js.
+/* ---------- whistle/voice alternation (v1.2.0) ----------
+   Yi-hen: whistle eight beats -> human voice eight beats ->
+   whistle -> voice, strictly alternating, never voice after
+   voice. Whistle is the real CC0 referee recording (light ->
+   heavy -> crack); voice chants one of 逼/叭/哈/呵/噗/啵 per
+   cycle, female/male random, light -> urgent. Scheduling is
+   pure/unit-tested in music-logic.js; playback lives in
+   whistle-voice.js / syllable-voice.js.
    No on/off switch: start unlocks AudioContext. */
 const Music = (() => {
   let ctx = null, master = null, nodes = [], playing = false;
@@ -606,6 +607,7 @@ const Music = (() => {
       comp.attack.value = 0.003; comp.release.value = 0.18;
       master.connect(comp); comp.connect(ctx.destination);
       WhistleVoice.decode(ctx);
+      SyllableVoice.decode(ctx);
     }
     if (ctx.state === "suspended") {
       const p = ctx.resume();
@@ -626,7 +628,8 @@ const Music = (() => {
     window.addEventListener("touchend", retry, { once: true });
   }
   function note(ev, T) {
-    nodes.push(...WhistleVoice.renderNote(ctx, master, ev, T, Math.random));
+    const voice = ev.source === "voice" ? SyllableVoice : WhistleVoice;
+    nodes.push(...voice.renderNote(ctx, master, ev, T, Math.random));
   }
   function stop() {
     nodes.forEach(n => { try { n.stop(); } catch (e) {} });
