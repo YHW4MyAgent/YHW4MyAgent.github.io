@@ -51,9 +51,9 @@ assert.strictEqual(S.median([]), 0);
 
 console.log("smile-logic tests passed");
 
-// v1.1.0 random choreography on the eight-beat whistle grid:
-// structure fixed (serious intro, basic first, advanced after,
-// steady finale), order/accents random per run, switches on beats.
+// v1.1.1 random choreography: whistle 2s/eight beats metronome,
+// expression accents basic 4s / advanced 2s / accelerated 1s on
+// downbeats, steady finale, order random per run.
 function mulberry32(a) {
   return function () {
     a |= 0; a = (a + 0x6D2B79F5) | 0;
@@ -63,7 +63,7 @@ function mulberry32(a) {
   };
 }
 assert.strictEqual(S.GAME_SECONDS, 60);
-assert.strictEqual(S.BEAT, 0.75);
+assert.strictEqual(S.BEAT, 0.25);
 assert.strictEqual(S.BEATS_PER_CYCLE, 8);
 {
   const orders = new Set();
@@ -81,14 +81,23 @@ assert.strictEqual(S.BEATS_PER_CYCLE, 8);
       if (i) assert.notStrictEqual(sl.expr, ch.slots[i - 1].expr, "no repeat switch");
     }
     assert.strictEqual(S.timelineAt(0, ch).expr, "serious");
-    assert.strictEqual(S.timelineAt(2.9, ch).phase, "intro");
+    assert.strictEqual(S.timelineAt(3.9, ch).phase, "intro");
+    // Accent spacing: basic slots 4s, advanced 2s, accelerated 1s.
+    for (const sl of ch.slots) {
+      if (sl.phase === "basic") assert.strictEqual(sl.end - sl.start, 4, "basic 4s");
+      if (sl.phase === "advanced" && sl.start < 44)
+        assert.strictEqual(sl.end - sl.start, 2, "advanced 2s");
+      if (sl.phase === "advanced" && sl.start >= 44)
+        assert.strictEqual(sl.end - sl.start, 1, "accelerated 1s");
+      assert.strictEqual(sl.start % 1, 0, "accent on whole second/downbeat");
+    }
     const basicSeen = new Set();
-    for (let t = 3; t < 24; t += 0.5) {
+    for (let t = 4; t < 28; t += 0.5) {
       basicSeen.add(S.timelineAt(t, ch).expr);
       assert.strictEqual(S.timelineAt(t, ch).phase, "basic");
     }
     assert.deepStrictEqual([...basicSeen].sort(), ["angry", "fear", "laugh", "sad"]);
-    for (let t = 24; t < 57; t += 0.5) {
+    for (let t = 28; t < 57; t += 0.5) {
       assert.strictEqual(S.timelineAt(t, ch).phase, "advanced");
       assert.ok(S.ADVANCED_POOL.includes(S.timelineAt(t, ch).expr));
     }
@@ -101,14 +110,14 @@ assert.strictEqual(S.BEATS_PER_CYCLE, 8);
     assert.deepStrictEqual(ch.closeups.map(c => c.accessory).sort(),
       ["heart", "makeup", "mole", "round", "sleepmask", "spiral"]);
     for (const c of ch.closeups) {
-      assert.ok(c.start >= 24 && c.start + c.dur < 57, "closeup in advanced");
+      assert.ok(c.start >= 28 && c.start + c.dur < 57, "closeup in advanced");
       assert.ok(c.dur >= 1.1 && c.dur <= 1.3, "closeup duration");
       assert.strictEqual(S.timelineAt(c.start + 0.01, ch).expr, c.expr,
         "closeup on expression switch");
       assert.ok(S.closeupAt(c.start + c.dur / 2, ch) > 0.95, "closeup peaks");
       assert.strictEqual(S.closeupAt(c.start - 0.01, ch), 0);
     }
-    for (const t of [0, 2.9, 10, 23.9, 57, 59.9]) {
+    for (const t of [0, 3.9, 10, 27.9, 57, 59.9]) {
       assert.strictEqual(S.timelineAt(t, ch).closeup, 0, "no closeup at " + t);
       assert.strictEqual(S.timelineAt(t, ch).filter, null);
     }
@@ -154,67 +163,62 @@ assert.strictEqual(S.timelineAt(58).expr, "steady");
   console.log("occlusion geometry tests passed");
 }
 
-// v1.1.0 whistle eight-beat schedule: 80 beats, light -> hard,
-// cracks late, accent 蛤 after the crack ends.
+// v1.1.1 whistle schedule: 2s/eight beats (240 beats), light ->
+// heavy, cracks only in the heavy section, no 「蛤」 anywhere.
 const M = require("../games/mona-lisa-cant-laugh/music-logic.js");
-assert.strictEqual(M.BEAT, 0.75);
-assert.strictEqual(M.CYCLE, 6);
-assert.strictEqual(M.TOTAL_BEATS, 80);
+assert.strictEqual(M.BEAT, 0.25);
+assert.strictEqual(M.CYCLE, 2);
+assert.strictEqual(M.TOTAL_BEATS, 240);
+assert.strictEqual(M.CRACK_FROM, 36);
 {
-  let haPerRun = [], crackLate = 0, runs = 300;
+  let crackLate = 0, runs = 300;
   let velEarly = 0, velLate = 0, durEarly = 0, durLate = 0, nEarly = 0, nLate = 0;
   for (let run = 0; run < runs; run++) {
     const ch = S.createChoreography(mulberry32(3000 + run));
     const notes = M.schedule(mulberry32(4000 + run), ch.cues).notes;
-    assert.strictEqual(notes.length, 80, "one blow per beat");
+    assert.strictEqual(notes.length, 240, "one blow per beat");
     notes.forEach((n, i) => {
-      assert.strictEqual(n.t, i * 0.75, "beat grid");
+      assert.strictEqual(n.t, i * 0.25, "beat grid 2s/eight beats");
       assert.strictEqual(n.beatInCycle, i % 8);
       assert.strictEqual(n.cycle, Math.floor(i / 8));
       assert.ok(n.vel <= M.MAX_VEL && n.dur > 0 && n.t + n.dur <= 60.0001);
+      assert.ok(!("ha" in n) && !("haT" in n), "no ha voice");
       if (n.t < 12) { velEarly += n.vel; durEarly += n.dur; nEarly++; }
       if (n.t >= 48) { velLate += n.vel; durLate += n.dur; nLate++; }
-      if (n.kind === "overblow") assert.ok(n.t >= 24, "no cracks while light");
-      if (n.ha) {
-        assert.strictEqual(n.kind, "overblow", "ha only on cracks");
-        assert.ok(Math.abs(n.haT - (n.t + n.dur + M.HA_GAP)) < 1e-9, "ha after crack");
-        assert.ok(n.haVel >= 0.95 && n.haVel <= 1.25, "ha loud");
-        assert.ok(n.haRate >= 0.95 && n.haRate <= 1.08, "ha rate");
-        assert.ok(n.t < 57, "no ha in steady finale");
-        if (n.cueExpr) assert.strictEqual(n.t, n.cueT, "accent crack exactly on switch beat");
+      if (n.kind === "overblow") assert.ok(n.t >= M.CRACK_FROM, "cracks only when heavy");
+      if (n.cueExpr) {
+        assert.strictEqual(n.kind, "overblow");
+        assert.strictEqual(n.t, n.cueT, "accent crack exactly on switch downbeat");
+        assert.ok(n.beatInCycle === 0 || n.beatInCycle === 4, "accent on downbeat/half-cycle");
       }
     });
-    assert.strictEqual(notes[79].t + notes[79].dur, 60, "final blow ends at 60");
-    assert.strictEqual(notes[79].kind, "overblow", "final blow cracks");
-    const lastCycleCracks = notes.filter(n => n.cycle === 9 && n.kind === "overblow").length;
-    assert.ok(lastCycleCracks >= 2, "final cycle cracks");
-    crackLate += notes.filter(n => n.t >= 42 && n.kind === "overblow").length;
-    haPerRun.push(notes.filter(n => n.ha).length);
+    assert.strictEqual(notes[239].t + notes[239].dur, 60, "final blow ends at 60");
+    assert.strictEqual(notes[239].kind, "overblow", "final blow cracks");
+    const lastCycleCracks = notes.filter(n => n.cycle === 29 && n.kind === "overblow").length;
+    assert.ok(lastCycleCracks >= 3, "final cycle cracks");
+    crackLate += notes.filter(n => n.t >= 44 && n.kind === "overblow").length;
   }
-  assert.ok(velLate / nLate > velEarly / nEarly * 1.8, "blown much harder late");
-  assert.ok(durLate / nLate > durEarly / nEarly * 1.4, "longer blows late");
-  const avgHa = haPerRun.reduce((a, b) => a + b, 0) / runs;
-  assert.ok(avgHa >= 1.5 && avgHa <= 7, "ha per run sane: " + avgHa.toFixed(2));
-  console.log("whistle schedule tests passed (ha/run:", avgHa.toFixed(2),
-    "| late cracks/run:", (crackLate / runs).toFixed(2),
-    "| vel early/late:", (velEarly / nEarly).toFixed(2) + "/" + (velLate / nLate).toFixed(2) + ")");
+  assert.ok(velLate / nLate > velEarly / nEarly * 2.2, "blown much harder late");
+  assert.ok(durLate / nLate > durEarly / nEarly * 1.5, "longer blows late");
+  console.log("whistle schedule tests passed (late cracks/run:", (crackLate / runs).toFixed(2),
+    "| vel early/late:", (velEarly / nEarly).toFixed(2) + "/" + (velLate / nLate).toFixed(2),
+    "| dur early/late:", (durEarly / nEarly).toFixed(3) + "/" + (durLate / nLate).toFixed(3) + ")");
 }
 for (const kind of ["lose", "win"]) {
   const s = M.sting(kind, mulberry32(7));
-  assert.ok(s.length >= 3 && s.every(n => n.vel <= M.MAX_VEL && n.dur > 0));
+  assert.ok(s.length >= 3 && s.every(n => n.vel <= M.MAX_VEL && n.dur > 0 && !("ha" in n)));
 }
 console.log("sting tests passed");
 
-// v1.1.0 whistle timbre profile: pea trill + dual chamber + noise,
-// pitch/trill rise with pressure (not a plain electronic sine).
+// v1.1.1 whistle voice: real CC0 recording profile -- sustain loop
+// inside the clip, rate/noise rise with pressure, crack processing.
 const Wv = require("../games/mona-lisa-cant-laugh/whistle-voice.js");
-assert.ok(Wv.PROFILE.trillDepth >= 0.4, "deep pea trill");
-assert.ok(Wv.PROFILE.chamberRatio > 1.15 && Wv.PROFILE.chamberRatio < 1.4, "dual chamber");
-assert.ok(Wv.freqAt(1) > Wv.freqAt(0), "pitch rises blown hard");
-assert.ok(Wv.trillRateAt(1) > Wv.trillRateAt(0), "trill quickens blown hard");
-assert.ok(Wv.PROFILE.noiseMix[1] > Wv.PROFILE.noiseMix[0], "more breath noise hard");
-assert.strictEqual(Wv.envelopeAt(0.2, 0.6), 1);
-assert.strictEqual(Wv.envelopeAt(0, 0.6), 0);
+assert.ok(Wv.PROFILE.loopStart < Wv.PROFILE.loopEnd &&
+  Wv.PROFILE.loopEnd <= Wv.PROFILE.clipSec, "sustain loop inside clip");
+assert.ok(Wv.rateAt(1) > Wv.rateAt(0), "rate rises blown hard");
+assert.ok(Wv.noiseAt(1, false) > Wv.noiseAt(0, false), "more breath noise hard");
+assert.ok(Wv.noiseAt(1, true) > Wv.noiseAt(1, false), "crack noise dominates");
+assert.strictEqual(Wv.ready(), false, "no buffer before decode");
 console.log("whistle-voice tests passed");
 
 // Lose rules (v0.13.1): smile continuously 0.3s, or no face 5s.
