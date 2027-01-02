@@ -92,7 +92,8 @@ const state = {
   baseline: 0, calibSamples: [], calibEnds: 0,
   caughtUntil: 0, showStartedAt: 0, accessory: null,
   faceSeenAt: 0, startedAt: 0, pausedAccum: 0, pauseStartedAt: 0, blinkAt: 2000, blinkUntil: 0,
-  stream: null, landmarker: null, detecting: false, lastDetect: 0
+  stream: null, landmarker: null, detecting: false, lastDetect: 0,
+  choreo: null, occludedSince: 0, geometryOk: true
 };
 PARAM_KEYS.forEach(k => { state.params[k] = 0; state.target[k] = 0; });
 
@@ -107,7 +108,7 @@ function setExpression(name) {
    face finale. A caught-you reaction may briefly interrupt. */
 function driveTimeline(elapsed, now) {
   if (now < state.caughtUntil) return;
-  const tl = SmileLogic.timelineAt(elapsed);
+  const tl = SmileLogic.timelineAt(elapsed, state.choreo);
   setExpression(tl.expr);
   // Super close-up envelope + photo-filter warp are choreography, not
   // expression params: set them after setExpression (which resets
@@ -582,24 +583,15 @@ function render(now) {
 }
 
 
-/* ---------- Für Elise on a kid's recorder (v0.10.0) ----------
-   Yi-hen: the synthesised piano sounded muffled (that was the stacked
-   lowpass + generated reverb + octave doubling, not the camera or the
-   network), so the whole minute is now one kid blowing a recorder --
-   dry, clean, mostly fundamental, no breath/air sounds --
-   playing the same Für Elise for a full continuous 60 seconds,
-   tempo following the choreography, with restrained random mistakes
-   (out of tune, timing wobbles, overblown squeaks)
-   that multiply as the tempo runs away. Scheduling/mistake logic is
-   pure and unit-tested in music-logic.js; this block only renders.
-   v0.13.0: accent squeaks shout 沐禧's embedded 「蛤？！」 sample.
-   v0.13.2: the shout lands after the squeak ends, louder,
-   exasperated single 「蛤？！」 (Yi-hen: 「蛤加在破音頓點結束
-   要在大聲一點 語氣傻眼」「不用什麼啦 只要蛤就好」).
-   No on/off switch: pressing start (or entering the
-   showcase) is the user gesture that unlocks AudioContext, playback
-   auto-starts with the game, and the first touch retries if the
-   browser still blocks it. */
+/* ---------- eight-beat referee whistle (v1.1.0) ----------
+   Yi-hen: drop the recorder Für Elise; whistle eight-beat rhythm
+   with expression accents on the beats, light at first and blown
+   harder and harder until it cracks. Scheduling logic is pure
+   and unit-tested in music-logic.js; timbre (pea trill, dual
+   chamber, breath noise) lives in whistle-voice.js.
+   Accent cracks still get 沐禧's exasperated 「蛤？！」 after the
+   squeak ends (v0.13.2 rule). No on/off switch: start is the
+   user gesture that unlocks AudioContext. */
 const Music = (() => {
   let ctx = null, master = null, nodes = [], playing = false;
   let pendingStart = false, fallbackArmed = false;
@@ -662,17 +654,9 @@ const Music = (() => {
     window.addEventListener("pointerdown", retry, { once: true });
     window.addEventListener("touchend", retry, { once: true });
   }
-  /* v0.10.0: back to recorder (Yi-hen on the v0.9.0 tenor trial:
-     "不像 還是直笛好了"). Tenor logic kept, switchable via
-     MUSIC_VOICE = "tenor", but recorder is the shipped voice. */
-  const MUSIC_VOICE = "recorder";
   function note(ev, T) {
-    const V = MUSIC_VOICE === "tenor" ? TenorVoice : RecorderVoice;
-    if (ev.ha && MUSIC_VOICE === "recorder") {
-      // Squeak bursts first at full volume; 蛤 reacts after it ends.
-      playHa(ev, T);
-    }
-    nodes.push(...V.renderNote(ctx, master, ev, T, Math.random));
+    if (ev.ha) playHa(ev, T); // crack first, 蛤 reacts after it ends
+    nodes.push(...WhistleVoice.renderNote(ctx, master, ev, T, Math.random));
   }
   function stop() {
     nodes.forEach(n => { try { n.stop(); } catch (e) {} });
@@ -688,13 +672,8 @@ const Music = (() => {
     if (!ensure()) return;
     if (ctx.state !== "running") { pendingStart = true; armFallback(); return; }
     stop(); playing = true;
-    const cues = [];
-    let prevExpr = "";
-    for (let ct = 0; ct < 57; ct += 0.05) {
-      const expr = SmileLogic.timelineAt(ct).expr;
-      if (expr !== prevExpr) { cues.push({ t: Math.round(ct * 100) / 100, expr }); prevExpr = expr; }
-    }
-    plan = MusicLogic.schedule(Math.random, cues, { voice: MUSIC_VOICE }).notes
+    const cues = state.choreo ? state.choreo.cues : [];
+    plan = MusicLogic.schedule(Math.random, cues).notes
       .slice().sort((a, b) => a.t - b.t);
     planIdx = 0;
     baseT = ctx.currentTime + 0.08;
@@ -712,7 +691,7 @@ const Music = (() => {
     if (ctx.state !== "running") { armFallback(); return; }
     stop();
     const T = ctx.currentTime + 0.05;
-    MusicLogic.sting(kind, Math.random, { voice: MUSIC_VOICE }).forEach(ev => note(ev, T));
+    MusicLogic.sting(kind, Math.random).forEach(ev => note(ev, T));
   }
   return {
     unlock: ensure, start, stop, sting, scheduleAhead,
@@ -743,7 +722,9 @@ function tick(now) {
   if (state.mode === "show") {
     if (state.fixedExpr) return;
     const t = ((now - state.showStartedAt) / 1000) % SmileLogic.GAME_SECONDS;
-    if (state.showT != null && t < state.showT) Music.start(); // loop restart
+    if (state.showT != null && t < state.showT) { // loop restart, fresh choreography
+      state.choreo = SmileLogic.createChoreography(Math.random); Music.start();
+    }
     state.showT = t;
     Music.scheduleAhead(t);
     driveTimeline(t, now);
@@ -757,6 +738,7 @@ function tick(now) {
     if (now >= state.calibEnds) {
       state.baseline = SmileLogic.baselineFromSamples(state.calibSamples);
       state.phase = "playing"; state.startedAt = now; state.elapsed = 0;
+      state.choreo = SmileLogic.createChoreography(Math.random);
       state.judge = SmileLogic.createJudge(); state.expr = "";
       state.faceSeenAt = now;
       statusEl.textContent = "";
@@ -771,7 +753,7 @@ function tick(now) {
   Music.scheduleAhead(state.elapsed);
   setHud(SmileLogic.GAME_SECONDS - state.elapsed);
   if (state.elapsed >= SmileLogic.GAME_SECONDS) { gameWin(); return; }
-  const facePresent = now - state.faceSeenAt < 900;
+  const facePresent = now - state.faceSeenAt < 900 && state.geometryOk;
   const smiling = facePresent && state.smile > SmileLogic.THRESHOLD;
   frameEl.classList.toggle("warn", !facePresent || smiling);
   const verdict = SmileLogic.updateJudge(state.judge, dt, smiling, facePresent);
@@ -823,6 +805,17 @@ async function loadLandmarker() {
 function onDetection(result, now) {
   const marks = result.faceLandmarks && result.faceLandmarks[0];
   if (!marks) { state.smile = SmileLogic.smooth(state.smile, 0, 0.2); return; }
+  /* Occlusion anti-cheat (v1.1.0): implausible landmark geometry
+     sustained >0.7s (e.g. hand over mouth dragging mouth landmarks
+     onto hand edges) counts as no-face for the 5s rule. Brief
+     glitches and head turns pass; ranges are deliberately broad. */
+  const geo = SmileLogic.faceGeometry(marks);
+  if (geo.ok) { state.occludedSince = 0; state.geometryOk = true; }
+  else {
+    if (!state.occludedSince) state.occludedSince = now;
+    if (now - state.occludedSince > 700) state.geometryOk = false;
+  }
+  if (!state.geometryOk) { state.smile = SmileLogic.smooth(state.smile, 0, 0.2); return; }
   state.faceSeenAt = now;
   const nose = marks[1];
   // Raw camera x is unmirrored; the pip is mirrored, so gaze follows the
@@ -834,7 +827,7 @@ function onDetection(result, now) {
   state.proximity = Math.max(0, Math.min(1, (eyeDist - 0.16) / 0.22));
   const cats = result.faceBlendshapes && result.faceBlendshapes[0]
     ? result.faceBlendshapes[0].categories : [];
-  if (state.phase === "calibrating") state.calibSamples.push(SmileLogic.rawSmile(cats));
+  if (state.phase === "calibrating" && geo.ok) state.calibSamples.push(SmileLogic.rawSmile(cats));
   const score = SmileLogic.calibratedScore(cats, state.baseline);
   // Faster rise (0.80) so a slight smile crosses within about two
   // detection frames; the 0.3s judge still filters one-frame spikes.
@@ -883,6 +876,8 @@ function showError(err) {
   else if (name === "NotFoundError") msg = T.errNoCam;
   else if (err && err.message) msg = err.message;
   statusEl.textContent = msg;
+  if (name === "NotFoundError" || name === "OverconstrainedError" || name === "Unsupported")
+    setNoCamera(true);
   titleWrap.classList.remove("hidden");
   hud.classList.remove("on");
 }
@@ -890,6 +885,7 @@ function startShow() {
   modal.classList.remove("on");
   enterGameUI();
   state.mode = "show"; state.phase = "intro";
+  state.choreo = SmileLogic.createChoreography(Math.random);
   state.showStartedAt = performance.now(); state.showT = 0; state.expr = "";
   setExpression("serious");
   statusEl.textContent = T.showcase;
@@ -911,6 +907,87 @@ window.addEventListener("pointermove", (e) => {
 });
 setExpression("serious");
 requestAnimationFrame(render);
+
+/* ---------- no-camera devices (v1.1.0, Yi-hen: 「沒鏡頭的也幫我
+   把按鈕disable」) ----------
+   Disable Play when the device definitely has no camera:
+   mediaDevices/getUserMedia missing, or enumerateDevices reports
+   zero videoinput devices (kind is readable even before permission
+   is granted; only labels are hidden). If enumeration fails or is
+   unavailable the state is uncertain -- never disable a device
+   that might have a camera. devicechange re-checks (USB webcam
+   plugged in re-enables). */
+let noCamera = false;
+function setNoCamera(off) {
+  noCamera = off;
+  for (const id of ["playBtn", "startBtn", "againBtn"]) {
+    const btn = $(id);
+    btn.disabled = off;
+    btn.classList.toggle("disabled", off);
+  }
+  const notice = $("camNotice");
+  if (notice) { notice.textContent = off ? T.noCamera : ""; notice.classList.toggle("on", off); }
+  if (off) modal.classList.remove("on");
+}
+async function checkCameraPresence() {
+  if (state.stream) return; // already have a working camera
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    setNoCamera(true); return;
+  }
+  if (!navigator.mediaDevices.enumerateDevices) return; // uncertain: leave enabled
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    if (!devices.length) return; // some browsers return [] pre-permission: uncertain
+    setNoCamera(!devices.some(d => d.kind === "videoinput"));
+  } catch (e) { /* uncertain: leave enabled */ }
+}
+if (navigator.mediaDevices && navigator.mediaDevices.addEventListener)
+  navigator.mediaDevices.addEventListener("devicechange", checkCameraPresence);
+checkCameraPresence();
+
+/* ---------- screen off/on recovery (v1.1.0, Yi-hen: 手機或平板
+   螢幕關閉重新開啟能偵測到再重整網頁) ----------
+   Locking the screen freezes rAF, the camera track and the audio
+   clock; coming back can leave a black pip and dead detection.
+   If the page was hidden >=3s mid-game (calibrating/playing), or
+   returns from bfcache, or the camera track ended/muted, reload
+   cleanly instead of limping. Brief tab switches (<3s) and
+   hiding on the title/result screens never reload. A session
+   flag prevents reload loops. */
+let hiddenAt = 0;
+function reloadForRecovery() {
+  try {
+    const last = Number(sessionStorage.getItem("mona-recovery-reload") || 0);
+    if (Date.now() - last < 15000) return;
+    sessionStorage.setItem("mona-recovery-reload", String(Date.now()));
+  } catch (e) { /* storage unavailable: still reload once */ }
+  location.reload();
+}
+function midGame() {
+  return state.mode === "camera" &&
+    (state.phase === "calibrating" || state.phase === "playing");
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
+  if (!midGame()) return;
+  const hiddenFor = hiddenAt ? Date.now() - hiddenAt : 0;
+  hiddenAt = 0;
+  const track = state.stream && state.stream.getVideoTracks()[0];
+  if (track && (track.readyState === "ended" || track.muted)) { reloadForRecovery(); return; }
+  if (hiddenFor >= 3000) { reloadForRecovery(); return; }
+  // Short hide: verify the video clock actually resumes; a frozen
+  // currentTime means the camera pipeline died while hidden.
+  const t0 = video.currentTime;
+  setTimeout(() => {
+    if (midGame() && document.visibilityState === "visible" &&
+        video.readyState >= 2 && video.currentTime === t0)
+      reloadForRecovery();
+  }, 900);
+});
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted && midGame()) reloadForRecovery(); // bfcache restore mid-game
+});
+
 /* Hidden showcase/debug hooks (not in the formal UI):
    ?showcase=1 (or legacy ?show=1) runs the choreography without a
    camera; &expr=sour fixes an expression; ?debug=1 landmark crosses;
