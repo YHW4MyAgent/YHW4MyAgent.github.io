@@ -51,72 +51,9 @@ assert.strictEqual(S.median([]), 0);
 
 console.log("smile-logic tests passed");
 
-// v0.3.0 one-minute choreography: serious stare -> basic joy/anger/
-// sorrow/fear -> advanced faces quickening -> steady-face finale.
-assert.strictEqual(S.GAME_SECONDS, 60);
-assert.strictEqual(S.timelineAt(0).expr, "serious");
-assert.strictEqual(S.timelineAt(2.9).phase, "intro");
-const basicSeen = new Set();
-for (let t = 3; t < 23; t += 0.5) { basicSeen.add(S.timelineAt(t).expr); assert.strictEqual(S.timelineAt(t).phase, "basic"); }
-assert.deepStrictEqual([...basicSeen].sort(), ["angry", "fear", "laugh", "sad"]);
-// Basic slots are 2.5s; advanced 2s then 1.6s (switching speeds up).
-assert.strictEqual(S.timelineAt(3).expr, S.timelineAt(5.4).expr);
-assert.notStrictEqual(S.timelineAt(3).expr, S.timelineAt(5.6).expr);
-assert.strictEqual(S.timelineAt(23).expr, S.timelineAt(24.9).expr);
-assert.notStrictEqual(S.timelineAt(23).expr, S.timelineAt(25.1).expr);
-assert.strictEqual(S.timelineAt(39).expr, S.timelineAt(40.5).expr);
-assert.notStrictEqual(S.timelineAt(39).expr, S.timelineAt(40.7).expr);
-const advSeen = new Set();
-for (let t = 23; t < 57; t += 0.4) advSeen.add(S.timelineAt(t).expr);
-for (const e of ["squint", "asym", "eyeroll", "kiss", "sour", "mosaic"]) assert.ok(advSeen.has(e), "advanced has " + e);
-assert.ok(!advSeen.has("tongue") && !basicSeen.has("tongue"), "tongue removed");
-assert.strictEqual(S.timelineAt(56.9).phase, "advanced");
-assert.strictEqual(S.timelineAt(57).expr, "steady");
-assert.strictEqual(S.timelineAt(59.9).expr, "steady");
-assert.strictEqual(S.timelineAt(59.9).phase, "finale");
-console.log("timeline tests passed");
-
-// v0.10.0 super close-ups: six brief punches on exaggerated
-// expression switches in advanced/fast sections only.
-assert.strictEqual(S.CLOSEUPS.length, 6);
-for (const c of S.CLOSEUPS) {
-  assert.ok(c.dur >= 0.8 && c.dur <= 1.5, "closeup duration restrained");
-  assert.ok(c.start >= 23 && c.start + c.dur < 57, "closeup in advanced/fast only");
-  const mid = c.start + c.dur / 2;
-  assert.strictEqual(S.timelineAt(mid).phase, "advanced");
-  assert.ok(["eyeroll","sour","zoom","mosaic"].includes(S.timelineAt(c.start + 0.01).expr),
-    "closeup aligned with exaggerated switch at " + c.start);
-  assert.ok(S.closeupAt(mid) > 0.95, "closeup peaks mid-window");
-  assert.strictEqual(S.closeupAt(c.start - 0.01), 0, "closeup off before window");
-  assert.strictEqual(S.closeupAt(c.start + c.dur + 0.01), 0, "closeup off after window");
-}
-for (const t of [0, 2.9, 10, 22.9, 57, 59.9]) {
-  assert.strictEqual(S.timelineAt(t).closeup, 0, "no closeup at " + t);
-  assert.strictEqual(S.timelineAt(t).filter, null, "no filter at " + t);
-}
-// Photo-filter warps rotate: every close-up a different filter.
-assert.deepStrictEqual(S.CLOSEUPS.map(c => c.filter),
-  ["eyes", "squeeze", "stretch", "mouth", "nose", "squash"]);
-for (const c of S.CLOSEUPS)
-  assert.strictEqual(S.timelineAt(c.start + c.dur / 2).filter, c.filter);
-// Realistic accessories/makeup rotate with the close-ups too.
-assert.deepStrictEqual(S.CLOSEUPS.map(c => c.accessory),
-  ["heart", "makeup", "sleepmask", "mole", "round", "spiral"]);
-for (const c of S.CLOSEUPS)
-  assert.strictEqual(S.timelineAt(c.start + c.dur / 2).accessory, c.accessory);
-assert.strictEqual(S.timelineAt(10).accessory, null);
-{
-  // Total close-up time stays a punchline, not the whole game.
-  let total = 0;
-  for (let t = 0; t < 60; t += 0.01) if (S.closeupAt(t) > 0.5) total += 0.01;
-  assert.ok(total > 3 && total < 8, "closeup screen time restrained: " + total.toFixed(2));
-  console.log("closeup tests passed (peak screen time:", total.toFixed(2) + "s)");
-}
-
-// v0.10.0 recorder music (tenor logic kept switchable): four 15s segments -- normal /
-// nervous rushing / laughing chaos / slow stutter -- full 60s.
-// Seeded RNG, 300 simulated minutes, rates in design range.
-const M = require("../games/mona-lisa-cant-laugh/music-logic.js");
+// v1.1.0 random choreography on the eight-beat whistle grid:
+// structure fixed (serious intro, basic first, advanced after,
+// steady finale), order/accents random per run, switches on beats.
 function mulberry32(a) {
   return function () {
     a |= 0; a = (a + 0x6D2B79F5) | 0;
@@ -125,258 +62,160 @@ function mulberry32(a) {
     return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
   };
 }
-assert.deepStrictEqual(M.SEGMENTS.map(r => r.until), [15, 30, 45, 60]);
-assert.deepStrictEqual(M.SEGMENTS.map(r => r.name),
-  ["normal", "nervous", "chaos", "stutter"]);
-assert.strictEqual(M.phaseAt(0), "normal");
-assert.strictEqual(M.phaseAt(15), "nervous");
-assert.strictEqual(M.phaseAt(30), "chaos");
-assert.strictEqual(M.phaseAt(45), "stutter");
-assert.strictEqual(M.phaseAt(59.9), "stutter");
-assert.strictEqual(M.MIN_STEP, 0.22);
-
-const counts = {}, mistakes = {}, kinds = {};
-const segSteps = { normal: [], nervous: [], chaos: [], stutter: [] };
-let maxVel = 0, cueOverblows = 0, maxCueAlign = 0;
-let worstGap = 0, worstCoverage = 1, minEnd = Infinity, stutterTotal = 0;
-for (let run = 0; run < 300; run++) {
-  const plan = M.schedule(mulberry32(1000 + run));
-  assert.ok(plan.notes.length > 150, "full minute of notes");
-  assert.ok(!plan.breaths || plan.breaths.length === 0, "no breath events");
-  const sorted = [...plan.notes].sort((a, b) => a.t - b.t);
-  // Absolute-axis fill: last note ends at/after 60s, every 1s window
-  // has a note sounding, silent gaps never exceed the stutter cap.
-  const end = Math.max(...sorted.map(n => n.t + n.dur));
-  minEnd = Math.min(minEnd, end);
-  assert.ok(end >= 60, "music reaches 60s, ends " + end.toFixed(2));
-  assert.strictEqual(sorted[0].t, 0, "music starts at 0");
-  let coveredUntil = 0, covered = 0, maxGap = 0;
-  for (const n of sorted) {
-    if (n.t > coveredUntil) {
-      maxGap = Math.max(maxGap, n.t - coveredUntil);
-      covered += Math.max(0, Math.min(n.t + n.dur, 60) - n.t);
-      coveredUntil = n.t + n.dur;
-    } else if (n.t + n.dur > coveredUntil) {
-      covered += Math.min(n.t + n.dur, 60) - Math.min(coveredUntil, 60);
-      coveredUntil = n.t + n.dur;
-    }
-  }
-  worstGap = Math.max(worstGap, maxGap);
-  worstCoverage = Math.min(worstCoverage, covered / 60);
-  assert.ok(maxGap <= M.MAX_GAP + 1e-9, "max silent gap " + maxGap.toFixed(3));
-  for (let w = 0; w < 60; w++)
-    assert.ok(sorted.some(n => n.t < w + 1 && n.t + n.dur > w),
-      "note sounding in window " + w + "-" + (w + 1) + "s");
-  // Segment 4 must actually stutter: repeated attacks exist.
-  const stutters = plan.notes.filter(n => n.kind === "stutter");
-  assert.ok(stutters.length >= 4, "stutter attacks in last segment");
-  assert.ok(stutters.every(n => n.t >= 45), "stutter only in segment 4");
-  stutterTotal += stutters.length;
-  for (const n of plan.notes) {
-    assert.ok(n.t >= 0 && n.t < 60, "note inside the minute");
-    assert.ok(n.vel <= M.MAX_VEL, "velocity capped");
-    assert.ok(n.dur > 0 && n.step >= M.MIN_STEP - 1e-9, "step floor");
-    maxVel = Math.max(maxVel, n.vel);
-    segSteps[n.phase].push(n.step);
-    counts[n.phase] = (counts[n.phase] || 0) + 1;
-    if (n.kind !== "clean" && n.kind !== "stutter") {
-      mistakes[n.phase] = (mistakes[n.phase] || 0) + 1;
-      kinds[n.kind] = (kinds[n.kind] || 0) + 1;
-      if (n.kind === "pitch")
-        assert.ok(Math.abs(n.cents) >= 40 && Math.abs(n.cents) <= 110);
-      if (n.kind === "overblow") {
-        assert.ok(n.t < 45, "no squeaks in stutter segment");
-        if (n.cueExpr) {
-          cueOverblows++;
-          assert.ok(M.EXAGGERATED.includes(n.cueExpr));
-          const align = Math.abs(n.t - n.cueT);
-          maxCueAlign = Math.max(maxCueAlign, align);
-          assert.ok(align <= M.segmentAt(n.cueT).step + 0.05,
-            "cue squeak near expression switch");
-        }
-      }
-      if (n.kind === "wrong" || n.kind === "repeat")
-        assert.strictEqual(n.phase, "chaos", "wrong/repeat only in chaos");
-    }
-  }
-}
-// Mistake rates rise segment by segment, chaos highest; stutter
-// segment's non-stutter mistakes fall back below chaos.
-const rate = ph => (mistakes[ph] || 0) / counts[ph];
-assert.ok(rate("normal") < rate("nervous") &&
-  rate("nervous") < rate("chaos"), "mistakes escalate to chaos: " +
-  ["normal","nervous","chaos","stutter"].map(p => p + "=" + rate(p).toFixed(3)).join(" "));
-assert.ok(rate("stutter") < rate("chaos"), "stutter calms below chaos");
-assert.ok(rate("normal") > 0.04 && rate("chaos") > 0.28, "rates audible");
-assert.ok(kinds.wrong > 0 && kinds.repeat > 0, "chaos wrong/repeat notes");
-assert.ok(kinds.overblow > 0, "recorder squeaks present (default voice)");
-assert.ok(!kinds.falsetto && !kinds.laugh, "no tenor kinds in recorder voice");
-assert.ok(cueOverblows / 300 >= 1.5, "cue squeaks present: " + (cueOverblows/300).toFixed(2));
-// v0.13.0: every accent-point squeak shouts 「蛤」; random squeaks
-// only occasionally do. v0.13.2: the shout lands after the squeak
-// ends (haT = t + dur + HA_GAP), louder, narrower rate range.
+assert.strictEqual(S.GAME_SECONDS, 60);
+assert.strictEqual(S.BEAT, 0.75);
+assert.strictEqual(S.BEATS_PER_CYCLE, 8);
 {
-  let cueHa = 0, cueTotal = 0, randHa = 0, randTotal = 0, haPerRun = [];
+  const orders = new Set();
   for (let run = 0; run < 300; run++) {
-    const notes = M.schedule(mulberry32(5000 + run)).notes;
-    let runHa = 0;
-    for (const n of notes) {
-      if (n.ha) {
-        runHa++;
-        assert.strictEqual(n.kind, "overblow", "ha only on squeaks");
-        assert.ok(n.haRate >= 0.95 && n.haRate <= 1.08, "ha rate range");
-        assert.ok(n.haVel >= 0.95 && n.haVel <= 1.25, "ha louder range");
-        assert.ok(Math.abs(n.haT - (n.t + n.dur + M.HA_GAP)) < 1e-9,
-          "ha after squeak ends");
-        assert.ok(n.t < 45, "no ha in stutter segment");
-      }
-      if (n.kind === "overblow" && n.cueExpr) { cueTotal++; if (n.ha) cueHa++; }
-      if (n.kind === "overblow" && !n.cueExpr) { randTotal++; if (n.ha) randHa++; }
+    const ch = S.createChoreography(mulberry32(2000 + run));
+    orders.add(ch.slots.map(sl => sl.expr).join(","));
+    // Slots tile the minute exactly, switches on beat boundaries.
+    assert.strictEqual(ch.slots[0].start, 0);
+    assert.strictEqual(ch.slots[ch.slots.length - 1].end, 60);
+    for (let i = 0; i < ch.slots.length; i++) {
+      const sl = ch.slots[i];
+      assert.ok(Math.abs(sl.start / S.BEAT - Math.round(sl.start / S.BEAT)) < 1e-9,
+        "switch on beat at " + sl.start);
+      if (i) assert.strictEqual(sl.start, ch.slots[i - 1].end, "slots contiguous");
+      if (i) assert.notStrictEqual(sl.expr, ch.slots[i - 1].expr, "no repeat switch");
     }
-    haPerRun.push(runHa);
+    assert.strictEqual(S.timelineAt(0, ch).expr, "serious");
+    assert.strictEqual(S.timelineAt(2.9, ch).phase, "intro");
+    const basicSeen = new Set();
+    for (let t = 3; t < 24; t += 0.5) {
+      basicSeen.add(S.timelineAt(t, ch).expr);
+      assert.strictEqual(S.timelineAt(t, ch).phase, "basic");
+    }
+    assert.deepStrictEqual([...basicSeen].sort(), ["angry", "fear", "laugh", "sad"]);
+    for (let t = 24; t < 57; t += 0.5) {
+      assert.strictEqual(S.timelineAt(t, ch).phase, "advanced");
+      assert.ok(S.ADVANCED_POOL.includes(S.timelineAt(t, ch).expr));
+    }
+    assert.strictEqual(S.timelineAt(57, ch).expr, "steady");
+    assert.strictEqual(S.timelineAt(59.9, ch).phase, "finale");
+    // Six close-ups, advanced only, shuffled filter/accessory sets.
+    assert.strictEqual(ch.closeups.length, 6);
+    assert.deepStrictEqual(ch.closeups.map(c => c.filter).sort(),
+      ["eyes", "mouth", "nose", "smash".replace("smash", "squash"), "squeeze", "stretch"]);
+    assert.deepStrictEqual(ch.closeups.map(c => c.accessory).sort(),
+      ["heart", "makeup", "mole", "round", "sleepmask", "spiral"]);
+    for (const c of ch.closeups) {
+      assert.ok(c.start >= 24 && c.start + c.dur < 57, "closeup in advanced");
+      assert.ok(c.dur >= 1.1 && c.dur <= 1.3, "closeup duration");
+      assert.strictEqual(S.timelineAt(c.start + 0.01, ch).expr, c.expr,
+        "closeup on expression switch");
+      assert.ok(S.closeupAt(c.start + c.dur / 2, ch) > 0.95, "closeup peaks");
+      assert.strictEqual(S.closeupAt(c.start - 0.01, ch), 0);
+    }
+    for (const t of [0, 2.9, 10, 23.9, 57, 59.9]) {
+      assert.strictEqual(S.timelineAt(t, ch).closeup, 0, "no closeup at " + t);
+      assert.strictEqual(S.timelineAt(t, ch).filter, null);
+    }
+    // Cues mirror slots for whistle accent alignment.
+    assert.strictEqual(ch.cues.length, ch.slots.length - 2);
+    for (const cue of ch.cues)
+      assert.ok(Math.abs(cue.t / S.BEAT - Math.round(cue.t / S.BEAT)) < 1e-9);
   }
-  assert.strictEqual(cueHa, cueTotal, "every accent squeak shouts ha");
-  assert.ok(cueTotal / 300 >= 1.5, "accent ha present: " + (cueTotal/300).toFixed(2));
-  assert.ok(randHa > 0 && randHa / randTotal < 0.4,
-    "random squeaks occasionally ha: " + (randHa/randTotal).toFixed(2));
-  const avgHa = haPerRun.reduce((a, b) => a + b, 0) / 300;
-  assert.ok(avgHa >= 2 && avgHa <= 8, "ha per run sane: " + avgHa.toFixed(2));
-  const ten = M.schedule(mulberry32(42), null, { voice: "tenor" }).notes;
-  assert.ok(!ten.some(n => n.ha), "no ha in tenor voice");
-  console.log("ha tests passed (accent ha/run:", (cueTotal/300).toFixed(2),
-    "| random ha rate:", (randHa/randTotal).toFixed(2),
-    "| total ha/run:", avgHa.toFixed(2) + ")");
+  assert.ok(orders.size > 290, "choreography actually varies: " + orders.size + "/300 unique");
+  console.log("random choreography tests passed (unique orders:", orders.size + "/300)");
 }
-// Mean step: normal > nervous > chaos (speeding up), stutter slowest.
-const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
-assert.ok(mean(segSteps.normal) > mean(segSteps.nervous) &&
-  mean(segSteps.nervous) > mean(segSteps.chaos), "tempo rises to chaos");
-assert.ok(mean(segSteps.stutter) > mean(segSteps.normal), "stutter is slow");
-console.log("music-logic tests passed (mistake rates:",
-  ["normal","nervous","chaos","stutter"].map(p => p + "=" + rate(p).toFixed(3)).join(" "),
-  "| kinds:", JSON.stringify(kinds),
-  "| cue squeaks/run:", (cueOverblows / 300).toFixed(2),
-  "| stutters/run:", (stutterTotal / 300).toFixed(1),
-  "| worst silent gap:", worstGap.toFixed(3) + "s",
-  "| worst coverage:", worstCoverage.toFixed(3),
-  "| min end:", minEnd.toFixed(2) + "s",
-  "| maxVel:", maxVel.toFixed(2) + ")");
-// Tenor voice still switchable (v0.10.0 keeps both, recorder default).
+// Default timelineAt(t) still works without a choreography.
+assert.strictEqual(S.timelineAt(0).expr, "serious");
+assert.strictEqual(S.timelineAt(58).expr, "steady");
+
+// v1.1.0 occlusion geometry: plausible face passes, mouth landmarks
+// dragged onto a covering hand (implausible proportions) fail.
 {
-  const ten = M.schedule(mulberry32(42), null, { voice: "tenor" }).notes;
-  assert.ok(ten.some(n => n.kind === "falsetto" || n.kind === "laugh"),
-    "tenor cracks/laughs kept behind switch");
-  assert.ok(!ten.some(n => n.kind === "overblow"),
-    "no recorder squeaks in tenor voice");
-  const def = M.schedule(mulberry32(42)).notes;
-  assert.ok(def.some(n => n.kind === "overblow"), "default voice is recorder");
+  function face(overrides) {
+    const lm = Array.from({ length: 478 }, () => ({ x: 0.5, y: 0.5 }));
+    lm[33] = { x: 0.36, y: 0.42 }; lm[263] = { x: 0.64, y: 0.42 };
+    lm[1] = { x: 0.50, y: 0.55 };
+    lm[61] = { x: 0.42, y: 0.68 }; lm[291] = { x: 0.58, y: 0.68 };
+    lm[10] = { x: 0.50, y: 0.18 }; lm[152] = { x: 0.50, y: 0.82 };
+    return Object.assign(lm, overrides || {});
+  }
+  assert.strictEqual(S.faceGeometry(face()).ok, true, "normal face ok");
+  // Head tilt: whole face rotated-ish still passes broad ranges.
+  assert.strictEqual(S.faceGeometry(face({
+    33: { x: 0.38, y: 0.38 }, 263: { x: 0.65, y: 0.46 },
+    61: { x: 0.44, y: 0.66 }, 291: { x: 0.59, y: 0.72 }
+  })).ok, true, "tilted face ok");
+  // Hand over mouth: mouth corners collapse onto hand edge.
+  assert.strictEqual(S.faceGeometry(face({
+    61: { x: 0.48, y: 0.60 }, 291: { x: 0.53, y: 0.61 }
+  })).ok, false, "collapsed mouth rejected");
+  // Mouth dragged far below nose (hand edge low on chin).
+  assert.strictEqual(S.faceGeometry(face({
+    61: { x: 0.40, y: 0.86 }, 291: { x: 0.60, y: 0.86 }
+  })).ok, false, "displaced mouth rejected");
+  assert.strictEqual(S.faceGeometry(null).ok, false);
+  assert.strictEqual(S.faceGeometry([]).ok, false);
+  console.log("occlusion geometry tests passed");
 }
-// Stings stay in voice and inside caps.
+
+// v1.1.0 whistle eight-beat schedule: 80 beats, light -> hard,
+// cracks late, accent 蛤 after the crack ends.
+const M = require("../games/mona-lisa-cant-laugh/music-logic.js");
+assert.strictEqual(M.BEAT, 0.75);
+assert.strictEqual(M.CYCLE, 6);
+assert.strictEqual(M.TOTAL_BEATS, 80);
+{
+  let haPerRun = [], crackLate = 0, runs = 300;
+  let velEarly = 0, velLate = 0, durEarly = 0, durLate = 0, nEarly = 0, nLate = 0;
+  for (let run = 0; run < runs; run++) {
+    const ch = S.createChoreography(mulberry32(3000 + run));
+    const notes = M.schedule(mulberry32(4000 + run), ch.cues).notes;
+    assert.strictEqual(notes.length, 80, "one blow per beat");
+    notes.forEach((n, i) => {
+      assert.strictEqual(n.t, i * 0.75, "beat grid");
+      assert.strictEqual(n.beatInCycle, i % 8);
+      assert.strictEqual(n.cycle, Math.floor(i / 8));
+      assert.ok(n.vel <= M.MAX_VEL && n.dur > 0 && n.t + n.dur <= 60.0001);
+      if (n.t < 12) { velEarly += n.vel; durEarly += n.dur; nEarly++; }
+      if (n.t >= 48) { velLate += n.vel; durLate += n.dur; nLate++; }
+      if (n.kind === "overblow") assert.ok(n.t >= 24, "no cracks while light");
+      if (n.ha) {
+        assert.strictEqual(n.kind, "overblow", "ha only on cracks");
+        assert.ok(Math.abs(n.haT - (n.t + n.dur + M.HA_GAP)) < 1e-9, "ha after crack");
+        assert.ok(n.haVel >= 0.95 && n.haVel <= 1.25, "ha loud");
+        assert.ok(n.haRate >= 0.95 && n.haRate <= 1.08, "ha rate");
+        assert.ok(n.t < 57, "no ha in steady finale");
+        if (n.cueExpr) assert.strictEqual(n.t, n.cueT, "accent crack exactly on switch beat");
+      }
+    });
+    assert.strictEqual(notes[79].t + notes[79].dur, 60, "final blow ends at 60");
+    assert.strictEqual(notes[79].kind, "overblow", "final blow cracks");
+    const lastCycleCracks = notes.filter(n => n.cycle === 9 && n.kind === "overblow").length;
+    assert.ok(lastCycleCracks >= 2, "final cycle cracks");
+    crackLate += notes.filter(n => n.t >= 42 && n.kind === "overblow").length;
+    haPerRun.push(notes.filter(n => n.ha).length);
+  }
+  assert.ok(velLate / nLate > velEarly / nEarly * 1.8, "blown much harder late");
+  assert.ok(durLate / nLate > durEarly / nEarly * 1.4, "longer blows late");
+  const avgHa = haPerRun.reduce((a, b) => a + b, 0) / runs;
+  assert.ok(avgHa >= 1.5 && avgHa <= 7, "ha per run sane: " + avgHa.toFixed(2));
+  console.log("whistle schedule tests passed (ha/run:", avgHa.toFixed(2),
+    "| late cracks/run:", (crackLate / runs).toFixed(2),
+    "| vel early/late:", (velEarly / nEarly).toFixed(2) + "/" + (velLate / nLate).toFixed(2) + ")");
+}
 for (const kind of ["lose", "win"]) {
   const s = M.sting(kind, mulberry32(7));
-  assert.ok(s.length >= 4 && s.every(n => n.vel <= M.MAX_VEL && n.dur > 0));
+  assert.ok(s.length >= 3 && s.every(n => n.vel <= M.MAX_VEL && n.dur > 0));
 }
 console.log("sting tests passed");
 
-// v0.8.0 recorder timbre: render one sustained note in Node from the
-// same profile/envelope the browser voice uses. A recorder must hold
-// its middle level (not decay like piano) and be fundamental-led.
-const R = require("../games/mona-lisa-cant-laugh/recorder-voice.js");
-assert.ok(R.PROFILE.attackSec >= 0.04, "soft attack is not a struck transient");
-assert.strictEqual(R.PROFILE.sustainLevel, 1);
-assert.ok(R.PROFILE.partials[1][1] <= 0.1, "second harmonic stays faint");
-// v0.8.0: all breath/air sound removed from the voice.
-assert.strictEqual(R.PROFILE.breathSustain, undefined, "no sustained air noise");
-assert.strictEqual(R.PROFILE.breathAttack, undefined, "no attack chiff");
-assert.strictEqual(R.breathEnvelopeAt, undefined, "no breath envelope");
-assert.strictEqual(R.renderBreath, undefined, "no breath renderer");
-for (const t of [0.12, 0.3, 0.5, 0.68])
-  assert.strictEqual(R.envelopeAt(t, 0.8), 1, "flat sustain at " + t + "s");
-
-function renderRecorderSample() {
-  const sampleRate = 44100, dur = 0.8, f0 = R.midiFreq(76);
-  const out = new Float64Array(Math.floor(sampleRate * dur));
-  for (let i = 0; i < out.length; i++) {
-    const t = i / sampleRate;
-    let tone = 0;
-    for (const [mult, amp] of R.PROFILE.partials)
-      tone += amp * Math.sin(2 * Math.PI * f0 * mult * t);
-    out[i] = R.envelopeAt(t, dur) * tone; // clean tone, no air noise
-  }
-  return { out, sampleRate, f0 };
-}
-function rmsWindow(samples, sampleRate, start, end) {
-  let sum = 0, n = 0;
-  for (let i = Math.floor(start * sampleRate); i < Math.floor(end * sampleRate); i++) {
-    sum += samples[i] * samples[i]; n++;
-  }
-  return Math.sqrt(sum / n);
-}
-function goertzelPower(samples, sampleRate, freq, start, end) {
-  let re = 0, im = 0;
-  for (let i = Math.floor(start * sampleRate); i < Math.floor(end * sampleRate); i++) {
-    const phase = 2 * Math.PI * freq * i / sampleRate;
-    re += samples[i] * Math.cos(phase);
-    im -= samples[i] * Math.sin(phase);
-  }
-  return re * re + im * im;
-}
-const rendered = renderRecorderSample();
-const earlySustain = rmsWindow(rendered.out, rendered.sampleRate, 0.18, 0.30);
-const lateSustain = rmsWindow(rendered.out, rendered.sampleRate, 0.52, 0.64);
-const sustainRatio = lateSustain / earlySustain;
-assert.ok(sustainRatio > 0.9 && sustainRatio < 1.1,
-  "sustain RMS stays flat, ratio " + sustainRatio.toFixed(3));
-const fundamental = goertzelPower(rendered.out, rendered.sampleRate, rendered.f0, 0.18, 0.64);
-const second = goertzelPower(rendered.out, rendered.sampleRate, rendered.f0 * 2, 0.18, 0.64);
-const third = goertzelPower(rendered.out, rendered.sampleRate, rendered.f0 * 3, 0.18, 0.64);
-assert.ok(fundamental > second * 50, "fundamental dominates second harmonic");
-assert.ok(fundamental > third * 500, "fundamental dominates third harmonic");
-console.log("recorder-voice tests passed (sustain RMS ratio:",
-  sustainRatio.toFixed(3), "| fundamental/second power:",
-  (fundamental / second).toFixed(1) + ")");
-
-// v0.9.0 tenor formant voice: /a/ formants, "la" onset dip, flat
-// sustain, laugh pulse train, falsetto crack range.
-const T = require("../games/mona-lisa-cant-laugh/tenor-voice.js");
-assert.strictEqual(T.PROFILE.transpose, -12, "sung in tenor range");
-assert.deepStrictEqual(T.PROFILE.formants.map(f => f[0]), [730, 1090, 2440, 3400]);
-assert.ok(T.PROFILE.falsettoCents >= 500 && T.PROFILE.falsettoCents <= 900);
-assert.ok(T.envelopeAt(0.03, 0.8) < T.envelopeAt(0.2, 0.8), "la tongue dip then open");
-for (const t of [0.2, 0.4, 0.6])
-  assert.strictEqual(T.envelopeAt(t, 0.8), 1, "sung sustain flat at " + t);
-{
-  const pulses = T.laughPulses(0.6, mulberry32(3));
-  assert.ok(pulses.length >= 3 && pulses.length <= 5, "ha-ha-ha pulse count");
-  assert.ok(pulses.every((p, i) => i === 0 || p.at > pulses[i-1].at), "pulses ordered");
-  assert.ok(pulses[pulses.length-1].drop > 0, "laugh pitch sags");
-}
-// Render a sung sample in Node: sawtooth source shaped by formant
-// gains -- harmonically rich (unlike recorder), sustain holds.
-{
-  const sr = 44100, dur = 0.8, f0 = T.midiFreq(76 + T.PROFILE.transpose);
-  const out = new Float64Array(Math.floor(sr * dur));
-  for (let i = 0; i < out.length; i++) {
-    const t = i / sr;
-    let tone = 0;
-    for (let h = 1; h <= 12; h++) {
-      // Formant weighting: harmonics near F1/F2 boosted.
-      let w = 1 / h;
-      for (const [fc, q, g] of T.PROFILE.formants)
-        w += g * Math.exp(-Math.pow((h * f0 - fc) / (fc / q), 2));
-      tone += w * Math.sin(2 * Math.PI * f0 * h * t);
-    }
-    out[i] = T.envelopeAt(t, dur) * tone;
-  }
-  const e = rmsWindow(out, sr, 0.2, 0.32), l = rmsWindow(out, sr, 0.52, 0.64);
-  assert.ok(l / e > 0.85 && l / e < 1.15, "tenor sustain holds, ratio " + (l/e).toFixed(3));
-  const fund = goertzelPower(out, sr, f0, 0.2, 0.64);
-  const harm = goertzelPower(out, sr, f0 * 4, 0.2, 0.64);
-  assert.ok(harm > fund * 0.02, "formant harmonics present (voice, not sine)");
-  console.log("tenor-voice tests passed (sustain ratio:", (l/e).toFixed(3),
-    "| 4th harmonic/fundamental power:", (harm/fund).toFixed(3) + ")");
-}
-
+// v1.1.0 whistle timbre profile: pea trill + dual chamber + noise,
+// pitch/trill rise with pressure (not a plain electronic sine).
+const Wv = require("../games/mona-lisa-cant-laugh/whistle-voice.js");
+assert.ok(Wv.PROFILE.trillDepth >= 0.4, "deep pea trill");
+assert.ok(Wv.PROFILE.chamberRatio > 1.15 && Wv.PROFILE.chamberRatio < 1.4, "dual chamber");
+assert.ok(Wv.freqAt(1) > Wv.freqAt(0), "pitch rises blown hard");
+assert.ok(Wv.trillRateAt(1) > Wv.trillRateAt(0), "trill quickens blown hard");
+assert.ok(Wv.PROFILE.noiseMix[1] > Wv.PROFILE.noiseMix[0], "more breath noise hard");
+assert.strictEqual(Wv.envelopeAt(0.2, 0.6), 1);
+assert.strictEqual(Wv.envelopeAt(0, 0.6), 0);
+console.log("whistle-voice tests passed");
 
 // Lose rules (v0.13.1): smile continuously 0.3s, or no face 5s.
 {
