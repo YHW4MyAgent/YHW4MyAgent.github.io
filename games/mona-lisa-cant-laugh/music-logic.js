@@ -1,19 +1,17 @@
-// Pure whistle-rhythm scheduling logic for 《蒙娜麗莎不能笑》 v1.1.1,
+// Pure whistle-rhythm scheduling logic for 《蒙娜麗莎不能笑》 v1.2.0,
 // shared by the game page and Node unit tests.
 //
-// Yi-hen (2027-01-02): the reference 「動物挑戰」 video runs eight
-// beats in about 2 seconds, but expression accents every 3-4s read
-// more naturally. So the whistle is the metronome (1 beat = 0.25s,
-// 8 beats = 2s cycle, 30 cycles = 60s) and expression switches land
-// on cycle downbeats: basic emotions every 4s, advanced every 2s,
-// accelerated every 1s, steady face for the last 3s (see
-// smile-logic createChoreography). The 「蛤」 voice is removed.
-//
-// Blowing goes light -> heavy: velocity, duration and pressure rise
-// with elapsed time; only the heavy section (t >= 36s) can overblow
-// into a crack （破音）, guaranteed in the final cycle and on the
-// final blow. Timbre is a real CC0 referee-whistle recording
-// (assets/whistle-data.js), processed in whistle-voice.js.
+// Yi-hen (2027-01-02): whistle and human voice strictly alternate
+// eight-beat cycles -- whistle 2s -> voice 2s -> whistle -> voice,
+// never voice after voice. 60s = 30 cycles (15 whistle, 15 voice),
+// halving whistle density. Voice cycles repeat one syllable for
+// eight beats: 6 syllables （逼/叭/哈/呵/噗/啵， 「嚕」 dropped as
+// indistinct, replaced by 「呵」), female/male random per cycle,
+// no syllable repeated in consecutive voice cycles. Both light ->
+// heavy; whistle cracks only in the heavy section at reduced
+// density, and the finale (steady face) ends on a whistle crack
+// punctuation after the last voice cycle. Expression accents land
+// on cycle downbeats (basic 4s / advanced 2s / accelerated 1s).
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.MusicLogic = factory();
@@ -28,6 +26,16 @@
   var MAX_VEL = 0.95;
   var CRACK_FROM = 36; // cracks only once blowing hard
   var EXAGGERATED = ["mosaic", "sour", "zoom", "scrunch", "eyeroll", "laugh", "angry"];
+  var SYLLABLES = ["bi", "ba", "ha", "he", "pu", "bo"]; // 逼叭哈呵噗啵
+  var TOTAL_CYCLES = GAME_SECONDS / CYCLE; // 30
+  function cycleKind(cycle) { return cycle % 2 === 0 ? "whistle" : "voice"; }
+  function shuffled(rng, arr) {
+    var a = arr.slice();
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(rng() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
 
   /* Blow intensity 0..1 across the minute: gentle at first,
      straining by the finale. */
@@ -36,64 +44,92 @@
     return Math.pow(x, 1.35);
   }
 
-  /* Plan the whole minute: one whistle blow per beat.
+  /* Plan the whole minute: strict whistle/voice alternation.
      Note: { t, dur, vel, intensity, beat, cycle, beatInCycle,
-             kind: "clean"|"overblow", accent }
-     Guarantees: 240 beats on the 0.25s grid, first at 0, last ends
-     at 60s, velocity/duration rise over time, overblows only in
-     the heavy section and guaranteed in the final cycle. */
+             source: "whistle"|"voice", kind, accent,
+             syllable?, gender?, rate? }
+     Guarantees: cycles alternate whistle/voice starting and
+     (cycle-wise) never repeating; 15 voice cycles each pick a
+     syllable (no consecutive repeat, each used 2-3x) and gender
+     (7/8 split, both present); velocity/rate rise light->heavy;
+     whistle cracks only t>=36 at reduced density; final note is
+     a whistle crack ending exactly at 60s. */
   function schedule(rng, expressionCues) {
     rng = rng || Math.random;
-    var notes = [];
-    for (var beat = 0; beat < TOTAL_BEATS; beat++) {
-      var t = beat * BEAT;
-      var intensity = intensityAt(t);
-      var beatInCycle = beat % BEATS_PER_CYCLE;
-      var accent = beatInCycle === 0 || beatInCycle === 4;
-      // Light taps early (short, soft), long hard blows late.
-      var dur = BEAT * (0.48 + intensity * 0.46) * (accent ? 1.08 : 1);
-      if (beat === TOTAL_BEATS - 1) dur = GAME_SECONDS - t; // final blow to 60s
-      var vel = Math.min(MAX_VEL,
-        (0.16 + intensity * 0.72) * (accent ? 1.18 : 1) * (0.94 + rng() * 0.12));
-      var note = {
-        t: t, dur: Math.min(dur, GAME_SECONDS - t), vel: vel,
-        intensity: intensity, beat: beat,
-        cycle: Math.floor(beat / BEATS_PER_CYCLE),
-        beatInCycle: beatInCycle, accent: accent, kind: "clean"
-      };
-      // Overblow （破音） only once blowing hard; chance grows with
-      // pressure toward the finale.
-      var crackChance = t < CRACK_FROM ? 0
-        : 0.02 + intensity * intensity * 0.24;
-      if (rng() < crackChance) note.kind = "overblow";
-      notes.push(note);
+    var voiceCycles = TOTAL_CYCLES / 2; // 15
+    // Syllable bag: 6+6+3 shuffled, repaired so no neighbours match.
+    var bag = shuffled(rng, SYLLABLES).concat(shuffled(rng, SYLLABLES),
+      shuffled(rng, SYLLABLES).slice(0, voiceCycles - 12));
+    for (var b = 1; b < bag.length; b++) {
+      if (bag[b] !== bag[b - 1]) continue;
+      for (var k = b + 1; k < bag.length; k++) {
+        if (bag[k] !== bag[b - 1] && (k + 1 >= bag.length || bag[k + 1] !== bag[b])) {
+          var tmp = bag[b]; bag[b] = bag[k]; bag[k] = tmp; break;
+        }
+      }
     }
-    // Final cycle (58-60s) guaranteed to crack at least three times,
-    // final blow included.
-    var lastCycle = notes.filter(function (n) { return n.cycle === TOTAL_BEATS / BEATS_PER_CYCLE - 1; });
-    var cracks = lastCycle.filter(function (n) { return n.kind === "overblow"; }).length;
-    for (var i = lastCycle.length - 1; cracks < 3 && i >= 0; i -= 2) {
-      if (lastCycle[i].kind !== "overblow") { lastCycle[i].kind = "overblow"; cracks++; }
-    }
-    notes[notes.length - 1].kind = "overblow"; // final blow cracks
+    var genders = shuffled(rng,
+      Array(7).fill("f").concat(Array(8).fill("m")));
+    if (rng() < 0.5) genders = genders.map(function (g) { return g === "f" ? "m" : "f"; });
 
-    /* Exaggerated expression switches in the heavy section can
-       startle that beat's blow into a crack. Cues sit on cycle
-       downbeats, so alignment is exact. No voice answers anymore
-       (Yi-hen removed the 「蛤」 in v1.1.1). */
+    var notes = [], voiceIdx = 0;
+    for (var cycle = 0; cycle < TOTAL_CYCLES; cycle++) {
+      var source = cycleKind(cycle);
+      var syllable = source === "voice" ? bag[voiceIdx] : null;
+      var gender = source === "voice" ? genders[voiceIdx] : null;
+      if (source === "voice") voiceIdx++;
+      for (var bic = 0; bic < BEATS_PER_CYCLE; bic++) {
+        var beat = cycle * BEATS_PER_CYCLE + bic;
+        var t = beat * BEAT;
+        // Finale punctuation replaces the last two voice beats:
+        // steady face, voice stops at 59.5, whistle crack to 60.
+        if (cycle === TOTAL_CYCLES - 1 && bic >= 6) continue;
+        var intensity = intensityAt(t);
+        var accent = bic === 0 || bic === 4;
+        var note;
+        if (source === "whistle") {
+          var dur = BEAT * (0.48 + intensity * 0.46) * (accent ? 1.08 : 1);
+          var vel = Math.min(MAX_VEL,
+            (0.16 + intensity * 0.72) * (accent ? 1.18 : 1) * (0.94 + rng() * 0.12));
+          note = { t: t, dur: dur, vel: vel, intensity: intensity,
+            beat: beat, cycle: cycle, beatInCycle: bic, accent: accent,
+            source: "whistle", kind: "clean" };
+          // Reduced crack density: whistle cycles are half as
+          // frequent now, and each crack chance is lower too.
+          var crackChance = t < CRACK_FROM ? 0
+            : 0.01 + intensity * intensity * 0.14;
+          if (rng() < crackChance) note.kind = "overblow";
+        } else {
+          note = { t: t, dur: BEAT * 0.92,
+            vel: Math.min(MAX_VEL, (0.18 + intensity * 0.52) *
+              (accent ? 1.15 : 1) * (0.94 + rng() * 0.12)),
+            intensity: intensity, beat: beat, cycle: cycle,
+            beatInCycle: bic, accent: accent, source: "voice",
+            kind: "voice", syllable: syllable, gender: gender,
+            rate: 0.94 + intensity * 0.24 };
+        }
+        notes.push(note);
+      }
+    }
+    notes.push({ t: 59.5, dur: 0.5, vel: 0.9, intensity: 1,
+      beat: TOTAL_BEATS - 2, cycle: TOTAL_CYCLES - 1, beatInCycle: 6,
+      accent: true, source: "whistle", kind: "overblow", finale: true });
+
+    /* Exaggerated expression switches in the heavy section startle
+       that beat: whistle beats crack, voice beats jump louder /
+       faster. Cues sit on cycle downbeats, alignment exact. */
     var cues = expressionCues || [];
     var lastCrackT = -Infinity;
     cues.forEach(function (cue) {
       if (cue.t < CRACK_FROM || cue.t >= 57 || EXAGGERATED.indexOf(cue.expr) < 0) return;
-      var beatIdx = Math.round(cue.t / BEAT);
-      var note = notes[beatIdx];
-      if (!note || Math.abs(note.t - cue.t) > 0.01) return;
-      if (cue.t - lastCrackT < 3) return;
-      var rate = 0.4 + intensityAt(cue.t) * 0.5;
-      if (rng() >= rate) return;
-      note.kind = "overblow";
-      note.cueExpr = cue.expr;
-      note.cueT = cue.t;
+      var note = null;
+      for (var i = 0; i < notes.length; i++)
+        if (Math.abs(notes[i].t - cue.t) < 0.01) { note = notes[i]; break; }
+      if (!note || cue.t - lastCrackT < 3) return;
+      if (rng() >= 0.4 + intensityAt(cue.t) * 0.5) return;
+      if (note.source === "whistle") note.kind = "overblow";
+      else { note.vel = Math.min(MAX_VEL, note.vel * 1.25); note.rate *= 1.12; }
+      note.cueExpr = cue.expr; note.cueT = cue.t;
       lastCrackT = cue.t;
     });
     return { notes: notes };
@@ -107,7 +143,7 @@
       ? [[0, 0.32, 0.55, "overblow"], [0.42, 0.3, 0.46, "overblow"], [0.85, 0.7, 0.38, "overblow"]]
       : [[0, 0.18, 0.6, "clean"], [0.28, 0.18, 0.65, "clean"], [0.56, 0.85, 0.75, "clean"]];
     return seq.map(function (n, i) {
-      return { t: n[0], dur: n[1], vel: n[2], kind: n[3], phase: "sting",
+      return { t: n[0], dur: n[1], vel: n[2], kind: n[3], source: "whistle", phase: "sting",
         intensity: kind === "lose" ? 0.9 - i * 0.25 : 0.55 + i * 0.15,
         beat: i, cycle: 0, beatInCycle: i, accent: i === 0 };
     });
@@ -117,6 +153,7 @@
     GAME_SECONDS: GAME_SECONDS, BEAT: BEAT, CYCLE: CYCLE,
     BEATS_PER_CYCLE: BEATS_PER_CYCLE, TOTAL_BEATS: TOTAL_BEATS,
     MAX_VEL: MAX_VEL, CRACK_FROM: CRACK_FROM, EXAGGERATED: EXAGGERATED,
+    SYLLABLES: SYLLABLES, TOTAL_CYCLES: TOTAL_CYCLES, cycleKind: cycleKind,
     intensityAt: intensityAt, schedule: schedule, sting: sting
   };
 });
